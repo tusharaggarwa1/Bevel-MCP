@@ -21,6 +21,20 @@ export function systemTimeZone(): string {
   }
 }
 
+/** Every tool that can change Bevel data. Each can be switched on by itself. */
+export const WRITE_TOOLS = [
+  "bevel_set_journal_boolean",
+  "bevel_clear_journal_boolean",
+  "bevel_log_food",
+  "bevel_update_food_log",
+  "bevel_delete_food_log",
+  "bevel_set_macro_goals",
+  "bevel_save_routine",
+  "bevel_delete_routine",
+  "bevel_create_custom_exercise",
+] as const;
+export type WriteTool = (typeof WRITE_TOOLS)[number];
+
 export type TokenSourceConfig =
   | { kind: "env"; variable: "BEVEL_TOKEN"; value: string }
   | { kind: "file"; path: string }
@@ -31,7 +45,8 @@ export interface BevelConfig {
   appVersion: string;
   userAgent: string;
   timeZone: string;
-  enableWrites: boolean;
+  /** Write tools that may change data. Any other write tool is refused, except with dryRun. */
+  allowedWrites: ReadonlySet<WriteTool>;
   logLevel: LogLevel;
   /** How long reads are reused within a session; 0 disables. Writes always clear it. */
   cacheSeconds: number;
@@ -55,6 +70,19 @@ const booleanFlag = z
     return z.NEVER;
   });
 
+const writeToolList = z
+  .string()
+  .optional()
+  .transform((v, ctx): WriteTool[] | undefined => {
+    const names = (v ?? "").split(",").map((name) => name.trim()).filter(Boolean);
+    const unknown = names.filter((name) => !(WRITE_TOOLS as readonly string[]).includes(name));
+    if (unknown.length > 0) {
+      ctx.addIssue({ code: "custom", message: `unknown write tool ${unknown.join(", ")}; choose from ${WRITE_TOOLS.join(", ")}` });
+      return z.NEVER;
+    }
+    return names.length > 0 ? (names as WriteTool[]) : undefined;
+  });
+
 const EnvSchema = z.object({
   BEVEL_TOKEN: optionalString,
   BEVEL_TOKEN_FILE: optionalString,
@@ -64,6 +92,7 @@ const EnvSchema = z.object({
   BEVEL_USER_AGENT: optionalString,
   BEVEL_TIMEZONE: optionalString,
   BEVEL_ENABLE_WRITES: booleanFlag,
+  BEVEL_ALLOWED_WRITES: writeToolList,
   BEVEL_CACHE_SECONDS: z
     .string()
     .optional()
@@ -130,7 +159,8 @@ export function loadConfig(
     appVersion: e.BEVEL_APP_VERSION ?? DEFAULT_APP_VERSION,
     userAgent: e.BEVEL_USER_AGENT ?? `${SERVER_NAME}/${SERVER_VERSION}`,
     timeZone,
-    enableWrites: e.BEVEL_ENABLE_WRITES,
+    // A list is the exact set, even if BEVEL_ENABLE_WRITES would allow every tool.
+    allowedWrites: new Set(e.BEVEL_ALLOWED_WRITES ?? (e.BEVEL_ENABLE_WRITES ? WRITE_TOOLS : [])),
     logLevel: e.BEVEL_LOG_LEVEL ?? "info",
     cacheSeconds: e.BEVEL_CACHE_SECONDS ?? 60,
     token,

@@ -69,7 +69,7 @@ export class BevelPushError extends BevelError {
   }
 }
 
-/** A write tool was called while BEVEL_ENABLE_WRITES is not "true". */
+/** A write tool was called that is not allowed (BEVEL_ALLOWED_WRITES, BEVEL_ENABLE_WRITES). */
 export class BevelWritesDisabledError extends BevelError {
   override name = "BevelWritesDisabledError";
 }

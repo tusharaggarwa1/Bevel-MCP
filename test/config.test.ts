@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, it } from "node:test";
 import { CommandTokenProvider, FileTokenProvider, createTokenProvider, normalizeToken } from "../src/auth/tokenProvider.js";
-import { loadConfig, systemTimeZone } from "../src/config.js";
+import { loadConfig, systemTimeZone, WRITE_TOOLS } from "../src/config.js";
 import { BevelAuthError, BevelConfigError } from "../src/http/errors.js";
 
 describe("loadConfig", () => {
@@ -18,7 +18,7 @@ describe("loadConfig", () => {
     assert.equal(c.cacheSeconds, 60);
     assert.equal(loadConfig({ BEVEL_CACHE_SECONDS: "0" }).cacheSeconds, 0);
     assert.throws(() => loadConfig({ BEVEL_CACHE_SECONDS: "soon" }), BevelConfigError);
-    assert.equal(c.enableWrites, false);
+    assert.deepEqual([...c.allowedWrites], []);
   });
 
   it("picks token sources in priority order", () => {
@@ -28,9 +28,13 @@ describe("loadConfig", () => {
   });
 
   it("parses the writes flag strictly", () => {
-    assert.equal(loadConfig({ BEVEL_ENABLE_WRITES: "true" }).enableWrites, true);
-    assert.equal(loadConfig({ BEVEL_ENABLE_WRITES: "1" }).enableWrites, true);
-    assert.equal(loadConfig({ BEVEL_ENABLE_WRITES: "false" }).enableWrites, false);
+    assert.deepEqual([...loadConfig({ BEVEL_ENABLE_WRITES: "true" }).allowedWrites], [...WRITE_TOOLS]);
+    assert.equal(loadConfig({ BEVEL_ENABLE_WRITES: "1" }).allowedWrites.size, WRITE_TOOLS.length);
+    assert.equal(loadConfig({ BEVEL_ENABLE_WRITES: "false" }).allowedWrites.size, 0);
+    const listed = { BEVEL_ALLOWED_WRITES: " bevel_log_food, bevel_set_journal_boolean " };
+    assert.deepEqual([...loadConfig(listed).allowedWrites], ["bevel_log_food", "bevel_set_journal_boolean"]);
+    assert.equal(loadConfig({ ...listed, BEVEL_ENABLE_WRITES: "true" }).allowedWrites.size, 2, "a list is never widened");
+    assert.throws(() => loadConfig({ BEVEL_ALLOWED_WRITES: "bevel_log_foods" }), /unknown write tool bevel_log_foods/);
     assert.throws(() => loadConfig({ BEVEL_ENABLE_WRITES: "sure" }), BevelConfigError);
   });
 

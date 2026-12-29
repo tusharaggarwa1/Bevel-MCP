@@ -462,7 +462,7 @@ async function status(io: CliIo, values: Record<string, unknown>): Promise<numbe
   }
   if (s.claimsError) rows.push(["Decode error", ui.red(s.claimsError)]);
   rows.push(["Time zone", s.timeZone]);
-  rows.push(["Writes", s.writesEnabled ? ui.yellow("enabled") : `disabled ${ui.dim("(set BEVEL_ENABLE_WRITES=true to allow)")}`]);
+  rows.push(["Writes", s.writesEnabled ? ui.yellow(s.allowedWrites.join(", ")) : `disabled ${ui.dim("(see BEVEL_ALLOWED_WRITES)")}`]);
   let apiOk = true;
   if (values.check && s.sourceReadable && !s.claimsError && !s.claims?.expired) {
     const api = await checkApi(deps);

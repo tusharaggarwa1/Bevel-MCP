@@ -4,7 +4,7 @@ import type { GoalsApi } from "../api/goals.js";
 import type { JournalApi } from "../api/journal.js";
 import type { NutritionApi } from "../api/nutrition.js";
 import type { TokenProvider } from "../auth/tokenProvider.js";
-import type { BevelConfig } from "../config.js";
+import type { BevelConfig, WriteTool } from "../config.js";
 import {
   BevelAuthError,
   BevelError,
@@ -99,10 +99,11 @@ function snippet(value: unknown, limit = 2000): string {
   return text.length > limit ? `${text.slice(0, limit)}…` : text;
 }
 
-/** Every write tool calls this first: dry runs are always allowed, real writes need BEVEL_ENABLE_WRITES. */
-export function requireWrites(config: BevelConfig, dryRun: boolean | undefined): void {
-  if (dryRun || config.enableWrites) return;
+/** Every write tool calls this first: dry runs are always allowed, real writes need the tool to be allowed. */
+export function requireWrites(config: BevelConfig, tool: WriteTool, dryRun: boolean | undefined): void {
+  if (dryRun || config.allowedWrites.has(tool)) return;
   throw new BevelWritesDisabledError(
-    "Writes are disabled. Set BEVEL_ENABLE_WRITES=true in the MCP server's environment to allow this tool to write to Bevel.",
+    `${tool} is switched off, so nothing was sent. To allow it, add it to BEVEL_ALLOWED_WRITES in the MCP server's ` +
+      "environment (BEVEL_ENABLE_WRITES=true allows every write tool).",
   );
 }

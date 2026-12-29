@@ -75,7 +75,7 @@ export function registerGoalTools(server: McpServer, deps: ToolDeps): void {
       description:
         "Sets daily calorie and macro goals from today on, exactly like the app: if the current goal started before today it " +
         "is ended yesterday and a new goal starts today; if it already started today it is updated in place. " +
-        "Calories default to 4×protein + 4×carbs + 9×fat. Requires BEVEL_ENABLE_WRITES=true unless dryRun is set.",
+        "Calories default to 4×protein + 4×carbs + 9×fat. Refused unless this tool is switched on; dryRun always works.",
       inputSchema: {
         proteinG: z.number().positive().max(1000).describe("Daily protein goal in grams."),
         carbsG: z.number().min(0).max(2000).describe("Daily carbohydrate goal in grams."),
@@ -86,7 +86,7 @@ export function registerGoalTools(server: McpServer, deps: ToolDeps): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     safeHandler("bevel_set_macro_goals", logger, async (args) => {
-      requireWrites(deps.config, args.dryRun);
+      requireWrites(deps.config, "bevel_set_macro_goals", args.dryRun);
       const today = todayInTimeZone(deps.config.timeZone, Date.now());
       const computed = caloriesFromMacros(args.proteinG, args.carbsG, args.fatG);
       const calories = args.calories ?? computed;
@@ -133,7 +133,7 @@ export function registerGoalTools(server: McpServer, deps: ToolDeps): void {
       if (args.dryRun) {
         return jsonResult({
           dryRun: true,
-          writesEnabled: deps.config.enableWrites,
+          writesEnabled: deps.config.allowedWrites.has("bevel_set_macro_goals"),
           action: plan.action,
           ...details,
           request: { method: "POST", path: GOALS_PATHS.push, body },

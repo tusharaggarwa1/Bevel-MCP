@@ -19,7 +19,7 @@ import { SERVER_NAME, SERVER_VERSION } from "./version.js";
 
 const INSTRUCTIONS = `Personal client for Bevel Health's private, undocumented API (reverse-engineered; may break without notice).
 - Start with bevel_auth_status to check the token (Bevel tokens last 60 days).
-- Every write tool supports dryRun and needs BEVEL_ENABLE_WRITES=true for real writes; prefer a dry run first.
+- Every write tool supports dryRun and is refused unless the owner switched that tool on (bevel_auth_status lists them); prefer a dry run first.
 - Journal: bevel_get_journal / bevel_set_journal_boolean / bevel_clear_journal_boolean work on one entry per factor per day.
 - Meals: bevel_search_food, then bevel_log_food with an fdbId; Bevel files foods into meals by time.
 - Goals: bevel_get_macro_goals / bevel_set_macro_goals. Workouts: bevel_get_workout_data, bevel_save_routine,

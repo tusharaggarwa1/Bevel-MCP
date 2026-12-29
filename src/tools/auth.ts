@@ -20,6 +20,8 @@ export interface AuthStatus {
   appVersion: string;
   timeZone: string;
   writesEnabled: boolean;
+  /** Write tools that may change data. */
+  allowedWrites: string[];
   notes: string[];
 }
 
@@ -51,7 +53,8 @@ export async function getAuthStatus(deps: ToolDeps): Promise<AuthStatus> {
     baseUrl: config.baseUrl,
     appVersion: config.appVersion,
     timeZone: config.timeZone,
-    writesEnabled: config.enableWrites,
+    writesEnabled: config.allowedWrites.size > 0,
+    allowedWrites: [...config.allowedWrites],
     notes: [],
   };
   if (!tokenProvider) {

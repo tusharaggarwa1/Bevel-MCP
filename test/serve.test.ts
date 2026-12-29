@@ -29,6 +29,11 @@ describe("bevel-mcp serve arguments", () => {
 
   it("reject unknown or conflicting flags, and let --file beat an inherited BEVEL_TOKEN", () => {
     assert.throws(() => serveEnv(["--writes", "--read-only"]), /either --writes or --read-only/);
+    assert.deepEqual(serveEnv(["--allow-writes", "bevel_log_food"]), { BEVEL_ENABLE_WRITES: "false", BEVEL_ALLOWED_WRITES: "bevel_log_food" });
+    assert.throws(() => serveEnv(["--allow-writes", "bevel_log_food", "--writes"]), /without --writes/);
+    const listed: NodeJS.ProcessEnv = { BEVEL_ALLOWED_WRITES: "bevel_log_food" };
+    applyServeArgs(["--read-only"], listed);
+    assert.deepEqual(listed, { BEVEL_ENABLE_WRITES: "false" }, "--read-only beats an inherited list");
     assert.throws(() => serveEnv(["--token", "x"]), /Unknown option/);
     assert.throws(() => serveEnv(["extra"]), /positional/);
     const env: NodeJS.ProcessEnv = { BEVEL_TOKEN: "inherited", BEVEL_ENABLE_WRITES: "true" };

@@ -15,7 +15,7 @@ async function main(): Promise<void> {
     version: SERVER_VERSION,
     baseUrl: config.baseUrl,
     tokenSource: deps.tokenProvider?.source ?? "none",
-    writesEnabled: config.enableWrites,
+    allowedWrites: [...config.allowedWrites],
     timeZone: config.timeZone,
   });
 }

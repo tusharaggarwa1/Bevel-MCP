@@ -162,6 +162,7 @@ Set these as environment variables in your MCP client's config, or as `serve` ar
 | Variable | `serve` argument | Default | Meaning |
 |---|---|---|---|
 | `BEVEL_ENABLE_WRITES` | `--writes`, `--read-only` | `false` | Write tools refuse to run unless this is `true`. `dryRun` always works. |
+| `BEVEL_ALLOWED_WRITES` | `--allow-writes TOOL,TOOL` | | Allows only the write tools named here and refuses the others. Overrides `BEVEL_ENABLE_WRITES`. |
 | `BEVEL_TOKEN_FILE` | `--file PATH` | | Read the token from a file. |
 | `BEVEL_TIMEZONE` | `--timezone TZ` | your computer's | Turns dates into Bevel's day timestamps (local noon). |
 | `BEVEL_APP_VERSION` | `--app-version V` | `3.2.7` | If Bevel asks for a newer app, set this to the version shown in the app. |
@@ -218,6 +219,12 @@ grok mcp add bevel -- /opt/homebrew/bin/node /Users/you/Bevel-MCP/dist/index.js 
 The first time the server reads the Keychain, macOS may ask for permission. Choose **Always Allow**.
 
 ## How writes behave
+
+**Switching write tools on:** each one is off until it is allowed. For example, this allows two and
+refuses the rest: `serve --allow-writes bevel_log_food,bevel_set_journal_boolean`. The names are
+`bevel_set_journal_boolean`, `bevel_clear_journal_boolean`, `bevel_log_food`, `bevel_update_food_log`,
+`bevel_delete_food_log`, `bevel_set_macro_goals`, `bevel_save_routine`, `bevel_delete_routine` and
+`bevel_create_custom_exercise`. `bevel_auth_status` shows which are on.
 
 **All writes:**
 - A write succeeds only when Bevel lists the record's id as `succeeded`. HTTP 200 alone isn't enough.

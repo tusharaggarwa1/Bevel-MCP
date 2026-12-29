@@ -15,6 +15,7 @@ import {
 import type { BooleanJournalEntry, PulledBooleanJournal } from "../api/types.js";
 import { BevelError, BevelNetworkError } from "../http/errors.js";
 import { dayToIdentifyingDate, describeTimestamp, localDayOf, parseDay, todayInTimeZone } from "../time.js";
+import type { WriteTool } from "../config.js";
 import { describeError, errorResult, jsonResult, requireWrites, safeHandler, type ToolDeps } from "./shared.js";
 
 const DAY_MS = 86_400_000;
@@ -36,6 +37,10 @@ const dayString = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "expected YYYY-MM-DD")
 export const getJournalInputSchema = {
   date: dayString.optional().describe("Only list Boolean entries for this local day (YYYY-MM-DD)."),
   factorKey: z.string().optional().describe("Only list Boolean entries for this preset factor key."),
+  from: dayString.optional().describe("First local day (YYYY-MM-DD), inclusive."),
+  to: dayString.optional().describe("Last local day (YYYY-MM-DD), inclusive."),
+  maxEntries: z.number().int().min(1).max(100_000).optional()
+    .describe(`Maximum entries to list, newest first (default ${MAX_LISTED_ENTRIES}). omittedEntries says how many were left out.`),
   lastSyncDate: z
     .number()
     .int()
@@ -117,7 +122,8 @@ export function registerJournalTools(server: McpServer, deps: ToolDeps): void {
     },
     safeHandler("bevel_get_journal", logger, async (args) => {
       const { timeZone } = deps.config;
-      if (args.date) parseDay(args.date);
+      for (const day of [args.date, args.from, args.to]) if (day) parseDay(day);
+      const maxEntries = args.maxEntries ?? MAX_LISTED_ENTRIES;
       const query = {
         lastSyncDate: args.lastSyncDate ?? 0,
         limit: args.limit ?? JOURNAL_PULL_PAGE_SIZE,
@@ -128,6 +134,8 @@ export function registerJournalTools(server: McpServer, deps: ToolDeps): void {
       const matching = entries
         .filter((e) => !args.factorKey || e.presetFactorKey === args.factorKey)
         .filter((e) => !args.date || localDayOf(e.identifyingDate, timeZone) === args.date)
+        .filter((e) => !args.from || localDayOf(e.identifyingDate, timeZone) >= args.from)
+        .filter((e) => !args.to || localDayOf(e.identifyingDate, timeZone) <= args.to)
         .sort((a, b) => b.identifyingDate - a.identifyingDate || a.presetFactorKey.localeCompare(b.presetFactorKey));
 
       const otherCollections = Object.fromEntries(
@@ -139,8 +147,8 @@ export function registerJournalTools(server: McpServer, deps: ToolDeps): void {
         pagesFetched: result.pagesFetched,
         ...(result.truncated ? { truncated: true, note: "More data is available: raise maxPages or set lastSyncDate." } : {}),
         counts: Object.fromEntries(Object.entries(result.journalData).map(([key, items]) => [key, items.length])),
-        booleanJournals: matching.slice(0, MAX_LISTED_ENTRIES).map((e) => summarizeEntry(e, timeZone)),
-        ...(matching.length > MAX_LISTED_ENTRIES ? { omittedEntries: matching.length - MAX_LISTED_ENTRIES } : {}),
+        booleanJournals: matching.slice(0, maxEntries).map((e) => summarizeEntry(e, timeZone)),
+        ...(matching.length > maxEntries ? { omittedEntries: matching.length - maxEntries } : {}),
         ...(unparsed.length > 0
           ? { unparsedBooleanJournals: unparsed.slice(0, 5), unparsedCount: unparsed.length }
           : {}),
@@ -183,7 +191,7 @@ export function registerJournalTools(server: McpServer, deps: ToolDeps): void {
       description:
         "Sets a yes/no Journal factor (e.g. Added Sugar) for one day, the way the app does: if an entry for that factor " +
         "and day exists it is updated in place (same uuid and createdAt), otherwise a new entry is created. " +
-        "Does nothing if the value is already set. Requires BEVEL_ENABLE_WRITES=true unless dryRun is set. " +
+        "Does nothing if the value is already set. Refused unless this tool is switched on; dryRun always works. " +
         "Success means Bevel listed the entry's uuid as succeeded; confirm it in the app after restarting it.",
       inputSchema: setJournalBooleanInputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -192,7 +200,7 @@ export function registerJournalTools(server: McpServer, deps: ToolDeps): void {
       const { config } = deps;
       const keyError = checkFactorKey(args.factorKey, args.allowUnverifiedFactorKey);
       if (keyError) return keyError;
-      requireWrites(config, args.dryRun);
+      requireWrites(config, "bevel_set_journal_boolean", args.dryRun);
       const target = resolveDay(args.date, config.timeZone);
       if ("error" in target) return target.error;
 
@@ -224,7 +232,7 @@ export function registerJournalTools(server: McpServer, deps: ToolDeps): void {
               identifyingDate: target.identifyingDate,
               now,
             });
-        return pushEntry(deps, entry, existing ? "updated" : "created", context, args.dryRun);
+        return pushEntry(deps, "bevel_set_journal_boolean", entry, existing ? "updated" : "created", context, args.dryRun);
       });
     }),
   );
@@ -236,13 +244,13 @@ export function registerJournalTools(server: McpServer, deps: ToolDeps): void {
       description:
         "Clears a yes/no Journal factor for one day, so it shows as not answered — exactly what the app sends: the same " +
         "entry with isNotSet: true and no boolValue. Does nothing if there is no entry or it is already cleared. " +
-        "Requires BEVEL_ENABLE_WRITES=true unless dryRun is set.",
+        "Refused unless this tool is switched on; dryRun always works.",
       inputSchema: clearJournalBooleanInputSchema,
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     safeHandler("bevel_clear_journal_boolean", logger, async (args) => {
       const { config } = deps;
-      requireWrites(config, args.dryRun);
+      requireWrites(config, "bevel_clear_journal_boolean", args.dryRun);
       const target = resolveDay(args.date, config.timeZone);
       if ("error" in target) return target.error;
 
@@ -254,7 +262,7 @@ export function registerJournalTools(server: McpServer, deps: ToolDeps): void {
 
         if (!existing) return jsonResult({ action: "nothing_to_clear", written: false, ...context });
         if (existing.isNotSet) return jsonResult({ action: "unchanged", written: false, ...context });
-        return pushEntry(deps, buildBooleanJournalClear(existing, deps.now()), "cleared", context, args.dryRun);
+        return pushEntry(deps, "bevel_clear_journal_boolean", buildBooleanJournalClear(existing, deps.now()), "cleared", context, args.dryRun);
       });
     }),
   );
@@ -334,6 +342,7 @@ async function lookupDayEntry(
 /** Dry-run output, or push + verify the uuid is in `succeeded`. Never retried automatically. */
 async function pushEntry(
   deps: ToolDeps,
+  tool: WriteTool,
   entry: BooleanJournalEntry,
   action: "created" | "updated" | "cleared",
   context: Record<string, unknown>,
@@ -350,7 +359,7 @@ async function pushEntry(
   if (dryRun) {
     return jsonResult({
       dryRun: true,
-      writesEnabled: config.enableWrites,
+      writesEnabled: config.allowedWrites.has(tool),
       ...details,
       request: { method: "POST", path: JOURNAL_PATHS.push, body },
     });

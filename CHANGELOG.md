@@ -6,6 +6,8 @@
   iPhone with a web page that checks each step, over Tailscale. Works on Linux and in WSL.
 - The capture certificate for `--phone` is deleted once a token is saved.
 - Outside macOS, the server reads `~/.config/bevel-mcp/token` by default.
+- `BEVEL_ALLOWED_WRITES` and `serve --allow-writes` switch write tools on one by one.
+- `bevel_get_journal` accepts `from`, `to` and `maxEntries`, so full history can be listed.
 - Stopping a capture with SIGTERM also deletes its private temp folder.
 - `scripts/call-tool.mjs` calls one tool from a script.
 - Updated `cross-spawn` and `hono` past their security advisories.

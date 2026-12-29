@@ -24,6 +24,7 @@ import {
 import { parseItems } from "../api/pull.js";
 import { BevelNetworkError } from "../http/errors.js";
 import { localDayOf, localTimeOf, parseDay } from "../time.js";
+import type { WriteTool } from "../config.js";
 import { describeError, errorResult, jsonResult, requireWrites, safeHandler, type ToolDeps } from "./shared.js";
 
 interface Workouts {
@@ -124,6 +125,7 @@ function summarizeRoutine(routine: PulledRoutine, customs: Map<string, string>) 
 
 async function push(
   deps: ToolDeps,
+  tool: WriteTool,
   partial: { strengthWorkoutTemplates?: Routine[]; customExercises?: CustomExercise[] },
   action: string,
   id: string,
@@ -133,7 +135,7 @@ async function push(
   if (dryRun) {
     return jsonResult({
       dryRun: true,
-      writesEnabled: deps.config.enableWrites,
+      writesEnabled: deps.config.allowedWrites.has(tool),
       action,
       id,
       ...details,
@@ -315,7 +317,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
       title: "Create a Bevel custom exercise",
       description:
         "Creates a custom exercise (captured shape). Equipment, exercise type and muscle groups must be values Bevel is known " +
-        "to use (captured or already in your data) unless allowUnverifiedValues is set. Requires BEVEL_ENABLE_WRITES=true unless dryRun is set.",
+        "to use (captured or already in your data) unless allowUnverifiedValues is set. Refused unless this tool is switched on; dryRun always works.",
       inputSchema: {
         name: z.string().min(1).max(100),
         equipment: z.string().describe("e.g. band"),
@@ -328,7 +330,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     safeHandler("bevel_create_custom_exercise", logger, async (args) => {
-      requireWrites(deps.config, args.dryRun);
+      requireWrites(deps.config, "bevel_create_custom_exercise", args.dryRun);
       const workouts = await loadWorkouts(deps, true);
       const blocked = unsafe(workouts);
       if (blocked) return blocked;
@@ -355,7 +357,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
         secondaryMuscleGroups: secondary,
         now: deps.now(),
       });
-      return push(deps, { customExercises: [exercise] }, "created", exercise.id, { name: exercise.name }, args.dryRun);
+      return push(deps, "bevel_create_custom_exercise", { customExercises: [exercise] }, "created", exercise.id, { name: exercise.name }, args.dryRun);
     }),
   );
 
@@ -366,7 +368,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
       description:
         "Creates a routine, or (with id) replaces an existing routine's name and exercises — the app also re-sends routines whole. " +
         "Each exercise is a built-in presetWorkoutId or a customExerciseId with sets of reps or durationSec. Supersets are not " +
-        "supported yet. Requires BEVEL_ENABLE_WRITES=true unless dryRun is set.",
+        "supported yet. Refused unless this tool is switched on; dryRun always works.",
       inputSchema: {
         id: z.string().optional().describe("Existing routine id to replace; omit to create."),
         name: z.string().min(1).max(100),
@@ -378,7 +380,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     safeHandler("bevel_save_routine", logger, async (args) => {
-      requireWrites(deps.config, args.dryRun);
+      requireWrites(deps.config, "bevel_save_routine", args.dryRun);
       const workouts = await loadWorkouts(deps, true);
       const blocked = unsafe(workouts);
       if (blocked) return blocked;
@@ -415,6 +417,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
       const customs = new Map(workouts.customExercises.map((c) => [c.id, c.name]));
       return push(
         deps,
+        "bevel_save_routine",
         { strengthWorkoutTemplates: [routine] },
         existing ? "updated" : "created",
         routine.id,
@@ -429,12 +432,12 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
     {
       title: "Delete a Bevel strength routine",
       description:
-        "Deletes a routine the way the app does (re-sent whole with isDeleted: true). Requires BEVEL_ENABLE_WRITES=true unless dryRun is set.",
+        "Deletes a routine the way the app does (re-sent whole with isDeleted: true). Refused unless this tool is switched on; dryRun always works.",
       inputSchema: { id: z.string().min(1), dryRun: z.boolean().optional() },
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     safeHandler("bevel_delete_routine", logger, async (args) => {
-      requireWrites(deps.config, args.dryRun);
+      requireWrites(deps.config, "bevel_delete_routine", args.dryRun);
       const workouts = await loadWorkouts(deps, true);
       const blocked = unsafe(workouts);
       if (blocked) return blocked;
@@ -442,7 +445,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
       if (!existing) return errorResult(`No routine ${args.id}. See bevel_get_workout_data.`);
       if (existing.isDeleted) return jsonResult({ action: "unchanged", written: false, id: existing.id, name: existing.name });
       const routine = buildRoutineDelete(existing, deps.now());
-      return push(deps, { strengthWorkoutTemplates: [routine] }, "deleted", routine.id, { name: routine.name }, args.dryRun);
+      return push(deps, "bevel_delete_routine", { strengthWorkoutTemplates: [routine] }, "deleted", routine.id, { name: routine.name }, args.dryRun);
     }),
   );
 }

@@ -28,6 +28,7 @@ import {
   todayInTimeZone,
   zonedTimeToUtcMs,
 } from "../time.js";
+import type { WriteTool } from "../config.js";
 import { describeError, errorResult, jsonResult, requireWrites, safeHandler, type ToolDeps } from "./shared.js";
 
 const DAY_MS = 86_400_000;
@@ -118,6 +119,7 @@ function abbreviate(log: FoodLog): unknown {
 
 async function pushLog(
   deps: ToolDeps,
+  tool: WriteTool,
   log: FoodLog,
   action: string,
   details: Record<string, unknown>,
@@ -127,7 +129,7 @@ async function pushLog(
   if (dryRun) {
     return jsonResult({
       dryRun: true,
-      writesEnabled: deps.config.enableWrites,
+      writesEnabled: deps.config.allowedWrites.has(tool),
       action,
       id,
       ...details,
@@ -185,8 +187,8 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
       title: "Log a food in Bevel",
       description:
         "Logs a food (from bevel_search_food) to the Nutrition log, building the exact entry the app sends. Bevel files a log " +
-        "into breakfast/lunch/dinner by its time; there is no separate meal field. Requires BEVEL_ENABLE_WRITES=true unless " +
-        "dryRun is set.",
+        "into breakfast/lunch/dinner by its time; there is no separate meal field. Refused unless this tool is " +
+        "switched on; dryRun always works.",
       inputSchema: {
         fdbId: z.string().min(1).describe("fdbId from bevel_search_food."),
         query: z.string().optional().describe("The search query that found it (used to re-fetch the food if needed)."),
@@ -199,7 +201,7 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
     },
     safeHandler("bevel_log_food", logger, async (args) => {
-      requireWrites(deps.config, args.dryRun);
+      requireWrites(deps.config, "bevel_log_food", args.dryRun);
       const { timeZone } = deps.config;
       const food = await deps.nutrition.findFood(args.fdbId, args.query);
       if (!food) {
@@ -231,6 +233,7 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
       });
       return pushLog(
         deps,
+        "bevel_log_food",
         log,
         "logged",
         {
@@ -299,7 +302,7 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
     {
       title: "Edit a Bevel food log",
       description:
-        "Changes the servings and/or time of a logged food (same entry, as the app does). Requires BEVEL_ENABLE_WRITES=true unless dryRun is set.",
+        "Changes the servings and/or time of a logged food (same entry, as the app does). Refused unless this tool is switched on; dryRun always works.",
       inputSchema: {
         id: z.string().min(1).describe("Food log id from bevel_get_food_logs."),
         date: dayString.describe("The day the food is logged on (YYYY-MM-DD)."),
@@ -310,7 +313,7 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     },
     safeHandler("bevel_update_food_log", logger, async (args) => {
-      requireWrites(deps.config, args.dryRun);
+      requireWrites(deps.config, "bevel_update_food_log", args.dryRun);
       if (args.servings === undefined && args.time === undefined) {
         return errorResult("Nothing to change: pass servings and/or time.");
       }
@@ -335,6 +338,7 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
       }
       return pushLog(
         deps,
+        "bevel_update_food_log",
         edited,
         "updated",
         {
@@ -353,7 +357,7 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
       title: "Delete a Bevel food log",
       description:
         "Deletes a logged food the way the app does (soft delete: deletedAt is set on the same entry). " +
-        "Requires BEVEL_ENABLE_WRITES=true unless dryRun is set.",
+        "Refused unless this tool is switched on; dryRun always works.",
       inputSchema: {
         id: z.string().min(1).describe("Food log id from bevel_get_food_logs."),
         date: dayString.describe("The day the food is logged on (YYYY-MM-DD)."),
@@ -362,7 +366,7 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
       annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: true },
     },
     safeHandler("bevel_delete_food_log", logger, async (args) => {
-      requireWrites(deps.config, args.dryRun);
+      requireWrites(deps.config, "bevel_delete_food_log", args.dryRun);
       const lookup = await findLog(args.id, args.date);
       if ("error" in lookup) return lookup.error;
       const found = lookup.log;
@@ -372,7 +376,7 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
       } catch (error) {
         return errorResult(describeError(error).message);
       }
-      return pushLog(deps, deleted, "deleted", { title: found.title, deleted: summarizeLog(found, deps.config.timeZone) }, args.dryRun);
+      return pushLog(deps, "bevel_delete_food_log", deleted, "deleted", { title: found.title, deleted: summarizeLog(found, deps.config.timeZone) }, args.dryRun);
     }),
   );
 }
