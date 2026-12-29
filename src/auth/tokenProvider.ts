@@ -70,14 +70,16 @@ export class FileTokenProvider extends CachingTokenProvider {
   readonly source: string;
   constructor(private readonly path: string) {
     super();
-    this.source = `file ${path} (BEVEL_TOKEN_FILE)`;
+    this.source = `file ${path}`;
   }
   protected async load(): Promise<string> {
     try {
       return await readFile(this.path, "utf8");
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "unknown error";
-      throw new BevelAuthError(`Could not read BEVEL_TOKEN_FILE (${code})`);
+      throw new BevelAuthError(code === "ENOENT"
+        ? `No Bevel token is saved yet (${this.path}). Run \`bevel-mcp token capture\` to get one.`
+        : `Could not read the token file (${code})`);
     }
   }
 }

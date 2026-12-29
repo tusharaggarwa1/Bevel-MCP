@@ -39,12 +39,13 @@
     "smoke": "npm run build && node scripts/smoke.mjs",
     "live-check": "npm run build && node scripts/live-check.mjs",
     "token:capture": "npm run build && node dist/index.js token capture",
+    "token:phone": "npm run build && bash scripts/phone-capture.sh start",
     "token:set": "npm run build && node dist/index.js token set",
     "setup": "npm run build && node dist/index.js setup",
     "doctor": "npm run build && node dist/index.js doctor",
     "status": "npm run build && node dist/index.js status --check",
     "prepare": "npm run build",
-    "test:python": "python3 test/python/test_token_capture.py && python3 test/python/test_bevel_capture.py"
+    "test:python": "python3 test/python/test_token_capture.py && python3 test/python/test_bevel_capture.py && python3 test/python/test_phone_capture.py"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

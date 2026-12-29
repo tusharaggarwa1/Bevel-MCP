@@ -56,7 +56,7 @@ export async function getAuthStatus(deps: ToolDeps): Promise<AuthStatus> {
   };
   if (!tokenProvider) {
     status.notes.push(
-      "No token source configured. On macOS run `bevel-mcp token capture`; elsewhere set BEVEL_TOKEN_FILE, BEVEL_TOKEN_COMMAND or BEVEL_TOKEN.",
+      "No token source configured. Run `bevel-mcp token capture`, or set BEVEL_TOKEN_FILE, BEVEL_TOKEN_COMMAND or BEVEL_TOKEN.",
     );
     return status;
   }

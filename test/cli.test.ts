@@ -11,7 +11,7 @@ import { lanAddresses } from "../src/cli/network.js";
 import { parseCodeStatus } from "../src/cli/setup.js";
 import { stripAnsi } from "../src/cli/ui.js";
 import { FileStore, KeychainStore, defaultRunner, type Runner, type TokenStore } from "../src/cli/tokenStore.js";
-import { DEFAULT_MACOS_TOKEN_COMMAND, loadConfig } from "../src/config.js";
+import { DEFAULT_MACOS_TOKEN_COMMAND, DEFAULT_TOKEN_FILE, loadConfig } from "../src/config.js";
 import { fakeFetch, json, makeJwt } from "./helpers.js";
 
 const now = Math.floor(Date.now() / 1000);
@@ -312,7 +312,7 @@ describe("token stores", () => {
 describe("defaults and helpers", () => {
   it("on macOS the server reads the Keychain item by default", () => {
     assert.deepEqual(loadConfig({}, "darwin").token, { kind: "command", command: DEFAULT_MACOS_TOKEN_COMMAND });
-    assert.equal(loadConfig({}, "linux").token, undefined);
+    assert.deepEqual(loadConfig({}, "linux").token, { kind: "file", path: DEFAULT_TOKEN_FILE }, "elsewhere, the file capture saves to");
     assert.equal(loadConfig({ BEVEL_TOKEN_FILE: "/f" }, "darwin").token?.kind, "file", "explicit settings win");
   });
 

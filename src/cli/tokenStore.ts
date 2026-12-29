@@ -6,12 +6,14 @@ import { execFile } from "node:child_process";
 import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
+import { DEFAULT_TOKEN_FILE } from "../config.js";
 import { redactString } from "../log.js";
 
 export const KEYCHAIN_SERVICE = "bevel-mcp";
 export const KEYCHAIN_ACCOUNT = "token";
-export const DEFAULT_TOKEN_FILE = join(homedir(), ".config", "bevel-mcp", "token");
 export const CAPTURE_CONFIG_DIR = join(homedir(), ".config", "bevel-mcp", "proxy");
+/** `token capture --phone` keeps its certificate here only until a token is saved. */
+export const PHONE_CONFIG_DIR = join(homedir(), ".config", "bevel-mcp", "phone-proxy");
 
 export type Runner = (file: string, args: string[], input?: string) => Promise<{ stdout: string }>;
 
@@ -82,7 +84,7 @@ export class KeychainStore implements TokenStore {
 
 export class FileStore implements TokenStore {
   readonly description: string;
-  constructor(private readonly path: string = DEFAULT_TOKEN_FILE) {
+  constructor(readonly path: string = DEFAULT_TOKEN_FILE) {
     this.description = `file ${path}`;
   }
 

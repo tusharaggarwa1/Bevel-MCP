@@ -40,3 +40,10 @@ jobs:
       - run: pip install "mitmproxy==12.3.1"
       - run: python test/python/test_token_capture.py
       - run: python test/python/test_bevel_capture.py
+      - run: python test/python/test_phone_capture.py
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: node --import tsx --test test/phoneCapture.test.ts

@@ -2,6 +2,7 @@
 
 - [Tools](#tools)
 - [Your token](#your-token)
+- [Linux, or Windows with WSL](#linux-or-windows-with-wsl)
 - [Settings](#settings)
 - [Connecting clients by hand](#connecting-clients-by-hand)
 - [How writes behave](#how-writes-behave)
@@ -89,14 +90,70 @@ Management**. To stop using capture, remove the Bevel profile from the iPhone an
 
 ### Token sources
 
-On macOS the server reads the Keychain item by default. Elsewhere, or to override it, set one of these
-variables. The first one that's set wins:
+On macOS the server reads the Keychain item by default. Elsewhere it reads `~/.config/bevel-mcp/token`,
+which only your user can open. To override either, set one of these variables. The first one that's set wins:
 
 | Variable | Notes |
 |---|---|
 | `BEVEL_TOKEN` | The token itself. Simplest, but it sits in plain text in your MCP config. |
 | `BEVEL_TOKEN_FILE` | A file containing the token (`chmod 600`). `token capture --file` writes one. |
 | `BEVEL_TOKEN_COMMAND` | Any command that prints the token. The macOS default is `/usr/bin/security find-generic-password -s bevel-mcp -a token -w`. |
+
+## Linux, or Windows with WSL
+
+The iPhone and the computer only need to share a [Tailscale](https://tailscale.com) network. They can
+be on different Wi-Fi networks. In WSL, use the Tailscale app on Windows and WSL's mirrored networking.
+
+**Install** (inside Linux or WSL, with Node.js 20+, systemd and [uv](https://docs.astral.sh/uv/)):
+
+```bash
+npm ci --ignore-scripts && npm run build
+uv venv --python 3.13 ~/.local/share/bevel-mcp/mitmproxy
+uv pip install --python ~/.local/share/bevel-mcp/mitmproxy/bin/python mitmproxy==12.3.1
+```
+
+**Get or renew a token:**
+
+```bash
+npm run token:phone
+```
+
+This starts a background service and prints a page address. Open the page in Safari on the iPhone and
+follow its five steps: install the certificate, turn the Wi-Fi proxy on, open Bevel, turn the proxy
+off, remove the certificate. The box at the top shows which steps have worked.
+
+- `scripts/phone-capture.sh status` shows progress on the computer, and `stop` ends it early.
+- It waits up to 48 hours (`BEVEL_PHONE_HOURS`). The tailnet ports are 8790 for the proxy and 8791 for
+  the page (`BEVEL_PHONE_PROXY_PORT`, `BEVEL_PHONE_PAGE_PORT`).
+- Tailscale Serve forwards both ports to loopback. No firewall port is opened, nothing is reachable
+  from the internet, and both ports are closed when the service ends.
+- While it waits, any device on your tailnet can use the proxy. It relays to public addresses only.
+- After a token is saved, the proxy keeps passing traffic until the iPhone's proxy is off (15 minutes at
+  most). Then it stops and deletes its certificate key, so each renewal installs a new certificate.
+- The iPhone must use Wi-Fi, because iOS has no proxy setting for mobile data.
+
+Without Tailscale, run `bevel-mcp token capture --phone --phone-proxy HOST:PORT` and publish the two
+loopback ports on a private network yourself.
+
+**Connect Claude Code** on Linux:
+
+```bash
+claude mcp add bevel --scope user -- "$(which node)" "$(pwd)/dist/index.js" serve --read-only
+```
+
+From Windows, start the server through WSL (PowerShell):
+
+```powershell
+claude mcp add bevel --scope user -- wsl.exe -d Ubuntu --exec /usr/bin/node /home/you/Bevel-MCP/dist/index.js serve --read-only
+```
+
+**Call a tool from a script:**
+
+```bash
+node scripts/call-tool.mjs bevel_get_workout_history '{"from":"2026-11-01","limit":5}'
+```
+
+`setup` and `doctor` still expect macOS. Use `npm run status` to check the token.
 
 ## Settings
 
@@ -209,6 +266,8 @@ Start with `npm run doctor`. Its report has no tokens or health data, so it's sa
 | "Claude Code's status could not be read" | Setup already started the server and made a Bevel request, so it works. Check `claude mcp list`. |
 | "Claude Code already has a different user-scope bevel entry" | Setup didn't write that entry. Check it with `claude mcp get bevel`, remove it with `claude mcp remove bevel --scope user`, then rerun setup. |
 | "Grok Build could not add Bevel" | If Bevel is already there, remove it in Grok Build, then rerun setup. |
+| The phone page can't be reached | Check that Tailscale is on, on both devices, and that `scripts/phone-capture.sh status` says active. |
+| The phone page never says the proxy works | Check the server and port in the Wi-Fi proxy setting, and that the iPhone is on Wi-Fi. |
 | `git pull` blocked by `package-lock.json` | Run `git checkout -- package-lock.json`, then use `npm ci`. |
 
 ## Starting over

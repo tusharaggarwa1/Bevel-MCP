@@ -1,5 +1,15 @@
 # Changelog
 
+## Unreleased (fork)
+
+- Token capture without a Mac: `bevel-mcp token capture --phone` and `npm run token:phone` guide the
+  iPhone with a web page that checks each step, over Tailscale. Works on Linux and in WSL.
+- The capture certificate for `--phone` is deleted once a token is saved.
+- Outside macOS, the server reads `~/.config/bevel-mcp/token` by default.
+- Stopping a capture with SIGTERM also deletes its private temp folder.
+- `scripts/call-tool.mjs` calls one tool from a script.
+- Updated `cross-spawn` and `hono` past their security advisories.
+
 ## 1.0.0 (2026-11-10)
 
 - Ready to go public: an MIT license, a security policy, issue templates, and a shorter README with a

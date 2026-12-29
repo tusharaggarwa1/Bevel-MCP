@@ -9,6 +9,10 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-blue" alt="MIT license"></a>
 </p>
 
+> [!NOTE]
+> This fork adds setup without a Mac: token capture, storage and renewal on Linux, or on Windows with
+> WSL. See [Linux, or Windows with WSL](docs/GUIDE.md#linux-or-windows-with-wsl).
+
 An [MCP](https://modelcontextprotocol.io) server for **Bevel Health**. Ask Claude, Grok Build or any
 MCP client about your Journal, meals, macro goals and workouts, and log new ones.
 

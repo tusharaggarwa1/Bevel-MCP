@@ -26,7 +26,10 @@ Test the mitmproxy addons. This needs the mitmproxy Python package:
 npm run test:python
 ```
 
-CI runs the first three on Linux (Node 22) and macOS (Node 20), and the addon tests on Linux.
+The end-to-end phone capture test needs `mitmdump` on the `PATH` or in `BEVEL_MITMDUMP`, and is skipped
+without it. It uses invented tokens and sends nothing to Bevel.
+
+CI runs the first three on Linux (Node 22) and macOS (Node 20), and the addon tests and phone capture test on Linux.
 
 ## Live checks
 

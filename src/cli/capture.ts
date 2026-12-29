@@ -16,6 +16,13 @@ export interface CaptureOptions {
   onReady?: (signal: AbortSignal) => Promise<void>;
   onFirstToken?: () => void;
   signal?: AbortSignal;
+  /** More mitmdump arguments, such as a second addon and its options. */
+  extraArgs?: string[];
+  /**
+   * Runs once a token has been read, before the proxy stops. The phone still sends its traffic through
+   * the proxy at that point, so this is where to wait until its proxy setting is off.
+   */
+  onCaptured?: (result: CaptureResult) => Promise<void>;
 }
 
 export interface CaptureResult {
@@ -49,6 +56,7 @@ async function runProxy(options: CaptureOptions, dir: string, configDir: string)
     "--set", `confdir=${configDir}`, "--set", "block_global=true",
     "--set", "onboarding=true", "--set", "save_stream_file=",
     "-s", options.addonPath, "--set", `bevel_token_out=${out}`, "--set", `bevel_capture_ready=${ready}`,
+    ...(options.extraArgs ?? []),
   ], { stdio: ["ignore", "ignore", "pipe"] });
   const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
   let startupError = "";
@@ -58,7 +66,7 @@ async function runProxy(options: CaptureOptions, dir: string, configDir: string)
   const prompt = new AbortController();
 
   try {
-    return await new Promise<CaptureResult>((resolve, reject) => {
+    const result = await new Promise<CaptureResult>((resolve, reject) => {
       let finished = false;
       let phase: "starting" | "prompt" | "waiting" | "settling" = "starting";
       let timer: ReturnType<typeof setTimeout>;
@@ -101,12 +109,14 @@ async function runProxy(options: CaptureOptions, dir: string, configDir: string)
       timer = setTimeout(() => fail(new Error("The Bevel proxy did not become ready.")), 15_000);
       options.signal?.addEventListener("abort", onAbort, { once: true });
       child.on("error", (error: NodeJS.ErrnoException) => fail(new Error(error.code === "ENOENT"
-        ? "mitmdump was not found. Install mitmproxy with brew install mitmproxy."
+        ? "mitmdump was not found. Install mitmproxy (on macOS: brew install mitmproxy) or set BEVEL_MITMDUMP to its path."
         : "Could not start mitmdump.")));
       child.once("close", (code) => fail(new Error(/address already in use/i.test(startupError)
         ? "Address already in use. Choose a different capture port with --port."
         : `mitmdump stopped before a token was captured (exit ${code ?? "signal"}).`)));
     });
+    await options.onCaptured?.(result);
+    return result;
   } finally {
     if (child.exitCode === null && child.signalCode === null) {
       child.kill("SIGTERM");

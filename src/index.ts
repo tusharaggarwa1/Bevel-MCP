@@ -24,7 +24,8 @@ const args = process.argv.slice(2);
 if (args.length > 0 && args[0] !== "serve") {
   // Helper commands (bevel-mcp token capture, status, …). With no arguments, run the MCP server.
   const controller = new AbortController();
-  process.once("SIGINT", () => controller.abort());
+  // Cancelling lets capture delete its private temp folder, also when a service manager stops it.
+  for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => controller.abort());
   const { runCli, terminalIo } = await import("./cli/index.js");
   process.exitCode = await runCli(args, terminalIo(controller.signal));
 } else {

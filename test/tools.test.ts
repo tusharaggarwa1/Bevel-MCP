@@ -51,11 +51,11 @@ describe("bevel_auth_status", () => {
     await h.close();
   });
 
-  it("explains when no token is configured", async () => {
+  it("says how to get a token when none is saved", async () => {
     const h = await harness({ noToken: true });
     const status = JSON.parse((await h.call("bevel_auth_status")).text);
-    assert.equal(status.configured, false);
-    assert.match(status.notes[0], /BEVEL_TOKEN_COMMAND/);
+    assert.equal(status.sourceReadable, false);
+    assert.match(status.sourceError, /No Bevel token is saved yet .*token capture/);
     await h.close();
   });
 });

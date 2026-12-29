@@ -104,7 +104,7 @@ export async function harness(options: {
   tokenProvider?: TokenProvider;
   noToken?: boolean;
 } = {}): Promise<Harness> {
-  const env = options.noToken ? { BEVEL_TOKEN: "", ...options.env } : options.env;
+  const env = options.noToken ? { BEVEL_TOKEN: "", BEVEL_TOKEN_FILE: "/nonexistent/bevel-token", ...options.env } : options.env;
   const config = testConfig(env);
   const { fetch, calls } = fakeFetch(options.responder ?? (() => json({})));
   const deps = buildDeps(config, {

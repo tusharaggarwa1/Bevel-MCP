@@ -19,7 +19,6 @@ describe("loadConfig", () => {
     assert.equal(loadConfig({ BEVEL_CACHE_SECONDS: "0" }).cacheSeconds, 0);
     assert.throws(() => loadConfig({ BEVEL_CACHE_SECONDS: "soon" }), BevelConfigError);
     assert.equal(c.enableWrites, false);
-    assert.equal(c.token, undefined);
   });
 
   it("picks token sources in priority order", () => {
@@ -66,7 +65,7 @@ describe("token providers", () => {
   });
 
   it("reports a missing file without leaking contents", async () => {
-    await assert.rejects(new FileTokenProvider("/nonexistent/bevel-token").getToken(), /ENOENT/);
+    await assert.rejects(new FileTokenProvider("/nonexistent/bevel-token").getToken(), /No Bevel token is saved yet .*token capture/);
   });
 
   it("runs a command and uses its stdout", async () => {
@@ -96,7 +95,7 @@ describe("token providers", () => {
   it("builds the provider for each config kind", () => {
     assert.equal(createTokenProvider(undefined), undefined);
     assert.match(createTokenProvider({ kind: "env", variable: "BEVEL_TOKEN", value: "x" })!.source, /BEVEL_TOKEN/);
-    assert.match(createTokenProvider({ kind: "file", path: "/p" })!.source, /BEVEL_TOKEN_FILE/);
+    assert.match(createTokenProvider({ kind: "file", path: "/p" })!.source, /^file \/p$/);
     assert.match(createTokenProvider({ kind: "command", command: "c" })!.source, /BEVEL_TOKEN_COMMAND/);
   });
 });

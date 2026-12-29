@@ -4,6 +4,7 @@
  *   bevel-mcp setup [--client code|desktop|grok|other|prompt] [--writes | --read-only]
  *   bevel-mcp doctor [--client code|desktop]
  *   bevel-mcp token capture [--port 8080] [--timeout 300] [--file PATH]
+ *   bevel-mcp token capture --phone --phone-proxy HOST:PORT [--port 8080] [--page-port 8081]
  *   bevel-mcp token set [--file PATH]      token from the clipboard (or piped stdin)
  *   bevel-mcp status [--check]
  *
@@ -17,23 +18,25 @@ import { parseArgs } from "node:util";
 import { createInterface } from "node:readline/promises";
 import { decodeJwt, summarizeJwt } from "../auth/jwt.js";
 import { normalizeToken, StaticTokenProvider } from "../auth/tokenProvider.js";
-import { DEFAULT_BASE_URL, loadConfig } from "../config.js";
+import { DEFAULT_BASE_URL, DEFAULT_TOKEN_FILE, loadConfig, type BevelConfig } from "../config.js";
 import { redactString, silentLogger } from "../log.js";
 import type { FetchLike } from "../http/client.js";
 import { buildDeps } from "../server.js";
 import { checkApi, getAuthStatus, type ApiCheck } from "../tools/auth.js";
 import { SERVER_VERSION } from "../version.js";
-import { captureToken } from "./capture.js";
+import { captureToken, type CaptureResult } from "./capture.js";
 import { prepareIphoneProfile } from "./iphoneProfile.js";
 import { lanAddresses } from "./network.js";
+import { capturePhoneToken } from "./phoneCapture.js";
 import {
-  CAPTURE_CONFIG_DIR, FileStore, KeychainStore, defaultRunner, defaultStore, type Runner, type TokenStore,
+  CAPTURE_CONFIG_DIR, PHONE_CONFIG_DIR, FileStore, KeychainStore, defaultRunner, defaultStore, type Runner, type TokenStore,
 } from "./tokenStore.js";
 import { runDoctor, runSetup, type Launch, type LaunchCheck, type Prompt } from "./setup.js";
 import { createUi, detectColor, startSpinner, stripAnsi, type Spinner, type Ui } from "./ui.js";
 
 const PACKAGE_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..");
 export const ADDON_PATH = join(PACKAGE_ROOT, "capture", "token_capture.py");
+export const PHONE_ADDON_PATH = join(PACKAGE_ROOT, "capture", "phone_capture.py");
 
 export interface CliIo {
   out: (line: string) => void;
@@ -87,8 +90,12 @@ const OPTIONS: Array<[string, string]> = [
   ["--writes", "Setup or serve: let your AI change your Bevel data"],
   ["--read-only", "Setup or serve: read only (the default)"],
   ["--port N", "Capture proxy port (default 8080)"],
-  ["--timeout S", "Seconds to wait for Bevel (default 300)"],
-  ["--file PATH", "Use a token file instead of Keychain"],
+  ["--timeout S", "Seconds to wait for Bevel (default 300, or 86400 with --phone)"],
+  ["--phone", "Capture: guide the iPhone with a web page (any OS, see docs/GUIDE.md)"],
+  ["--phone-proxy H:P", "Capture --phone: address and port the iPhone uses for the proxy"],
+  ["--phone-page-port N", "Capture --phone: port the iPhone uses for the page"],
+  ["--page-port N", "Capture --phone: local port of the page (default 8081)"],
+  ["--file PATH", "Use this token file instead of the default store"],
   ["--timezone TZ", "Serve: time zone for dates (default: this computer's)"],
   ["--app-version V", "Serve: Bevel app version to send"],
   ["--force", "Allow capture to replace a newer or different token"],
@@ -118,6 +125,11 @@ function storeFor(io: CliIo, file: string | undefined): TokenStore {
   if (io.store) return io.store;
   const platform = io.platform ?? process.platform;
   return platform === "darwin" ? new KeychainStore(io.run ?? defaultRunner) : defaultStore(platform);
+}
+
+/** The token file named with --file or BEVEL_TOKEN_FILE, if any. */
+function chosenTokenFile(values: Record<string, unknown>): string | undefined {
+  return (values.file as string | undefined) ?? (process.env.BEVEL_TOKEN_FILE?.trim() || undefined);
 }
 
 /** Validates a Bevel token and returns its expiry facts; throws with a clear message otherwise. */
@@ -151,8 +163,8 @@ async function saveAndReport(io: CliIo, raw: string, store: TokenStore): Promise
   for (const line of ui.rows(facts, { indent: "  " })) io.out(line);
   if (store instanceof KeychainStore) {
     io.out(`  ${ui.dim("The server reads this token from macOS Keychain.")}`);
-  } else if (store instanceof FileStore) {
-    io.out(`  Point the server at it with BEVEL_TOKEN_FILE=${store.description.replace(/^file /, "")}`);
+  } else if (store instanceof FileStore && store.path !== DEFAULT_TOKEN_FILE) {
+    io.out(`  Point the server at it with BEVEL_TOKEN_FILE=${store.path}`);
   }
   io.out(`  ${ui.dim("A running server picks up the new token when Bevel rejects the old one.")}`);
 }
@@ -168,8 +180,7 @@ async function tokenCapture(io: CliIo, values: Record<string, unknown>, ask?: Pr
   if (config.baseUrl !== DEFAULT_BASE_URL) {
     throw new Error("Token capture verification requires Bevel’s default API. Remove BEVEL_BASE_URL and retry.");
   }
-  const file = values.file as string | undefined ?? (config.token?.kind === "file" ? config.token.path : undefined);
-  const store = storeFor(io, file);
+  const store = storeFor(io, chosenTokenFile(values));
   const ui = createUi(io.color === true);
   const question = ask && ((text: string, signal?: AbortSignal) => ask(ui.question(text), signal));
   const indent = ask ? "   " : "";
@@ -284,11 +295,23 @@ async function tokenCapture(io: CliIo, values: Record<string, unknown>, ask?: Pr
     report(`Bevel sent ${captured.distinct} tokens. Using the one that expires last.`);
   }
 
+  await acceptCaptured(io, config, store, captured, { force: values.force === true, report, indent });
+}
+
+/** Checks a captured token against the saved one and with Bevel, then saves it. Throws if it can't be used. */
+async function acceptCaptured(
+  io: CliIo,
+  config: BevelConfig,
+  store: TokenStore,
+  captured: CaptureResult,
+  { force, report, indent }: { force: boolean; report: (line: string) => void; indent: string },
+): Promise<void> {
+  const ui = createUi(io.color === true);
   const token = normalizeToken(captured.token);
   checkBevelToken(token);
   const saved = await store.load?.();
   const decision = compareWithSaved(saved, token);
-  if (decision.refuse && !values.force) throw new Error(decision.message);
+  if (decision.refuse && !force) throw new Error(decision.message);
   async function verify(candidate: string): Promise<ApiCheck> {
     return checkApi(buildDeps(config, {
       logger: silentLogger,
@@ -297,7 +320,7 @@ async function tokenCapture(io: CliIo, values: Record<string, unknown>, ask?: Pr
     }));
   }
 
-  if (saved && decision.keep && !values.force) {
+  if (saved && decision.keep && !force) {
     const current = await verify(saved);
     if (current.ok) {
       report(ui.ok(decision.message));
@@ -307,7 +330,7 @@ async function tokenCapture(io: CliIo, values: Record<string, unknown>, ask?: Pr
       throw new Error("Could not verify the saved token with Bevel. Run bevel-mcp doctor and try again.");
     }
   }
-  const checking = spin(`${indent}Checking the token with Bevel…`);
+  const checking = startSpinner(ui, io.out, io.write, `${indent}Checking the token with Bevel…`);
   let accepted: ApiCheck;
   try {
     accepted = await verify(token);
@@ -318,6 +341,43 @@ async function tokenCapture(io: CliIo, values: Record<string, unknown>, ask?: Pr
     throw new Error("Bevel could not verify the captured token. Your saved credential was preserved. Run bevel-mcp doctor.");
   }
   await saveAndReport({ ...io, out: report }, token, store);
+}
+
+function portOption(value: unknown, name: string, fallback: number): number {
+  const port = Number(value ?? fallback);
+  if (!Number.isInteger(port) || port < 1 || port > 65535) throw new Error(`${name} must be a port number`);
+  return port;
+}
+
+/** `token capture --phone`: nobody is at this computer, so a web page guides the phone. */
+async function tokenCapturePhone(io: CliIo, values: Record<string, unknown>): Promise<void> {
+  const target = /^([\w.-]+):(\d+)$/.exec(String(values["phone-proxy"] ?? ""));
+  if (!target) throw new Error("--phone needs --phone-proxy HOST:PORT, the proxy address the iPhone can reach.");
+  const pagePort = portOption(values["page-port"], "--page-port", 8081);
+  const timeoutS = Number(values.timeout ?? 86_400);
+  if (!Number.isFinite(timeoutS) || timeoutS <= 0 || timeoutS * 1000 > 2_147_483_647) {
+    throw new Error("--timeout must be a positive number of seconds within the timer limit");
+  }
+  const config = loadConfig(process.env, io.platform ?? process.platform);
+  if (config.baseUrl !== DEFAULT_BASE_URL) {
+    throw new Error("Token capture verification requires Bevel’s default API. Remove BEVEL_BASE_URL and retry.");
+  }
+  const store = storeFor(io, chosenTokenFile(values));
+  await capturePhoneToken({
+    mitmdump: process.env.BEVEL_MITMDUMP || "mitmdump",
+    tokenAddon: ADDON_PATH,
+    phoneAddon: PHONE_ADDON_PATH,
+    configDir: io.captureConfigDir ?? PHONE_CONFIG_DIR,
+    port: portOption(values.port, "--port", 8080),
+    pagePort,
+    phoneProxy: { host: target[1]!, port: portOption(target[2], "--phone-proxy", 0) },
+    phonePagePort: portOption(values["phone-page-port"], "--phone-page-port", pagePort),
+    timeoutMs: timeoutS * 1000,
+    settleMs: io.settleMs,
+    signal: io.signal,
+    log: io.out,
+    accept: (captured) => acceptCaptured(io, config, store, captured, { force: values.force === true, report: io.out, indent: "" }),
+  });
 }
 
 /**
@@ -425,6 +485,10 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
       options: {
         file: { type: "string" },
         port: { type: "string" },
+        phone: { type: "boolean" },
+        "phone-proxy": { type: "string" },
+        "phone-page-port": { type: "string" },
+        "page-port": { type: "string" },
         timeout: { type: "string" },
         force: { type: "boolean" },
         check: { type: "boolean" },
@@ -445,12 +509,12 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
     }
     const setupOptions = { writes: values.writes ? true : values["read-only"] ? false : undefined };
     if (command === "token" && sub === "capture") {
-      await tokenCapture(io, values);
+      await (values.phone ? tokenCapturePhone(io, values) : tokenCapture(io, values));
       return 0;
     }
     if (command === "doctor") return await runDoctor(io, values.client);
     if (command === "setup") {
-      if ((io.platform ?? process.platform) !== "darwin") throw new Error("The setup wizard requires macOS.");
+      if ((io.platform ?? process.platform) !== "darwin") throw new Error("The setup wizard requires macOS. On Linux or Windows with WSL, see docs/GUIDE.md.");
       if (io.prompt) {
         return await runSetup(io, values.client, io.prompt, (ask, file, mitmdump) =>
           tokenCapture(io, { ...values, file }, ask, mitmdump), setupOptions);

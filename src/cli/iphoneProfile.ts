@@ -23,7 +23,7 @@ export async function prepareIphoneProfile(configDir: string): Promise<string> {
   <key>PayloadIdentifier</key><string>${identifier}</string>
   <key>PayloadUUID</key><string>${randomUUID().toUpperCase()}</string>
   <key>PayloadDisplayName</key><string>Bevel Capture Certificate</string>
-  <key>PayloadDescription</key><string>Installs the public root certificate for the Bevel-MCP capture proxy on your Mac.</string>
+  <key>PayloadDescription</key><string>Installs the public root certificate for the Bevel-MCP capture proxy on your computer.</string>
   <key>PayloadRemovalDisallowed</key><false/>
   <key>PayloadContent</key>
   <array>

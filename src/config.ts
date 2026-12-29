@@ -1,3 +1,5 @@
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { z } from "zod";
 import type { LogLevel } from "./log.js";
 import { BevelConfigError } from "./http/errors.js";
@@ -33,7 +35,7 @@ export interface BevelConfig {
   logLevel: LogLevel;
   /** How long reads are reused within a session; 0 disables. Writes always clear it. */
   cacheSeconds: number;
-  token: TokenSourceConfig | undefined;
+  token: TokenSourceConfig;
 }
 
 const optionalString = z
@@ -98,6 +100,9 @@ function validateBaseUrl(raw: string): string {
 /** Where `bevel-mcp token capture` / `token set` save the token on macOS; read by default there. */
 export const DEFAULT_MACOS_TOKEN_COMMAND = "/usr/bin/security find-generic-password -s bevel-mcp -a token -w";
 
+/** Where they save it elsewhere (owner-only file); read by default there. */
+export const DEFAULT_TOKEN_FILE = join(homedir(), ".config", "bevel-mcp", "token");
+
 export function loadConfig(
   env: NodeJS.ProcessEnv = process.env,
   platform: NodeJS.Platform = process.platform,
@@ -110,11 +115,12 @@ export function loadConfig(
   }
   const e = parsed.data;
 
-  let token: TokenSourceConfig | undefined;
+  let token: TokenSourceConfig;
   if (e.BEVEL_TOKEN) token = { kind: "env", variable: "BEVEL_TOKEN", value: e.BEVEL_TOKEN };
   else if (e.BEVEL_TOKEN_FILE) token = { kind: "file", path: e.BEVEL_TOKEN_FILE };
   else if (e.BEVEL_TOKEN_COMMAND) token = { kind: "command", command: e.BEVEL_TOKEN_COMMAND };
   else if (platform === "darwin") token = { kind: "command", command: DEFAULT_MACOS_TOKEN_COMMAND };
+  else token = { kind: "file", path: DEFAULT_TOKEN_FILE };
 
   const timeZone = e.BEVEL_TIMEZONE ?? defaultTimeZone;
   assertValidTimeZone(timeZone);
