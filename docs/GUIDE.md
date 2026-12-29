@@ -101,8 +101,9 @@ which only your user can open. To override either, set one of these variables. T
 
 ## Linux, or Windows with WSL
 
-The iPhone and the computer only need to share a [Tailscale](https://tailscale.com) network. They can
-be on different Wi-Fi networks. In WSL, use the Tailscale app on Windows and WSL's mirrored networking.
+The iPhone and the computer must be on the same home Wi-Fi network for the token steps. In testing, an
+iPhone with Tailscale on never reached a proxy at the computer's [Tailscale](https://tailscale.com)
+address. In WSL, use mirrored networking.
 
 **Install** (inside Linux or WSL, with Node.js 20+, systemd and [uv](https://docs.astral.sh/uv/)):
 
@@ -123,17 +124,22 @@ follow its five steps: install the certificate, turn the Wi-Fi proxy on, open Be
 off, remove the certificate. The box at the top shows which steps have worked.
 
 - `scripts/phone-capture.sh status` shows progress on the computer, and `stop` ends it early.
-- It waits up to 48 hours (`BEVEL_PHONE_HOURS`). The tailnet ports are 8790 for the proxy and 8791 for
-  the page (`BEVEL_PHONE_PROXY_PORT`, `BEVEL_PHONE_PAGE_PORT`).
-- Tailscale Serve forwards both ports to loopback. No firewall port is opened, nothing is reachable
-  from the internet, and both ports are closed when the service ends.
-- While it waits, any device on your tailnet can use the proxy. It relays to public addresses only.
+- The page first tests that the iPhone reaches the computer over the home Wi-Fi. Turn the proxy on only
+  when it says so; a proxy the iPhone can't reach cuts off its internet.
+- It waits up to 14 days (`BEVEL_PHONE_DAYS`) and starts again after a reboot. The ports are 8790 for the
+  proxy and 8792 for the page.
+- Both ports answer only devices on the home network. Never forward them on your router. The proxy relays
+  to public addresses only.
+- If Tailscale is installed, the page is also published on your tailnet at port 8791. The proxy is not.
+- A firewall must let the home network reach both ports. For WSL, run this in PowerShell as administrator,
+  with your own network, and remove the rule afterwards with `Remove-NetFirewallHyperVRule -Name BevelCapture`:
+
+  ```powershell
+  New-NetFirewallHyperVRule -Name BevelCapture -DisplayName "Bevel capture from home network" -Direction Inbound -Action Allow -Protocol TCP -LocalPorts 8790,8792 -RemoteAddresses 192.168.1.0/24 -VMCreatorId '{40E0AC32-46A5-438A-A0B2-2B479E8F2E90}'
+  ```
+
 - After a token is saved, the proxy keeps passing traffic until the iPhone's proxy is off (15 minutes at
   most). Then it stops and deletes its certificate key, so each renewal installs a new certificate.
-- The iPhone must use Wi-Fi, because iOS has no proxy setting for mobile data.
-
-Without Tailscale, run `bevel-mcp token capture --phone --phone-proxy HOST:PORT` and publish the two
-loopback ports on a private network yourself.
 
 **Connect Claude Code** on Linux:
 
@@ -273,8 +279,8 @@ Start with `npm run doctor`. Its report has no tokens or health data, so it's sa
 | "Claude Code's status could not be read" | Setup already started the server and made a Bevel request, so it works. Check `claude mcp list`. |
 | "Claude Code already has a different user-scope bevel entry" | Setup didn't write that entry. Check it with `claude mcp get bevel`, remove it with `claude mcp remove bevel --scope user`, then rerun setup. |
 | "Grok Build could not add Bevel" | If Bevel is already there, remove it in Grok Build, then rerun setup. |
-| The phone page can't be reached | Check that Tailscale is on, on both devices, and that `scripts/phone-capture.sh status` says active. |
-| The phone page never says the proxy works | Check the server and port in the Wi-Fi proxy setting, and that the iPhone is on Wi-Fi. |
+| The phone page can't be reached | Check that the iPhone is on your home Wi-Fi, and that `scripts/phone-capture.sh status` says active. |
+| The phone page says "Not ready" | The iPhone can't reach the computer directly. Check the Wi-Fi network (not a guest network) and the firewall rule in [Linux, or Windows with WSL](#linux-or-windows-with-wsl). |
 | `git pull` blocked by `package-lock.json` | Run `git checkout -- package-lock.json`, then use `npm ci`. |
 
 ## Starting over

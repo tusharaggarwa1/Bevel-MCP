@@ -27,8 +27,11 @@ export const VIA_HEADER = "x-bevel-capture-proxy";
 
 export interface Progress { tone: "wait" | "good" | "bad"; text: string }
 
+/** Whether the phone, by its own test, reaches this computer directly over the home Wi-Fi. */
+export type HomeCheck = "yes" | "no" | "checking";
+
 /** What to tell the person holding the phone. `viaProxy`: this page load came through the proxy. */
-export function describeProgress(phase: CapturePhase, proxy: ProxyStatus, viaProxy: boolean): Progress {
+export function describeProgress(phase: CapturePhase, proxy: ProxyStatus, viaProxy: boolean, home: HomeCheck = "yes"): Progress {
   switch (phase.kind) {
     case "checking":
       return { tone: "good", text: "Got it. Checking with Bevel. Keep the proxy on for a few seconds." };
@@ -40,9 +43,11 @@ export function describeProgress(phase: CapturePhase, proxy: ProxyStatus, viaPro
         : { tone: "good", text: "All done and the proxy is off. Last thing: remove the certificate (step 5)." };
   }
   if (!viaProxy) {
-    return proxy.proxyUsed
-      ? { tone: "wait", text: "This page isn’t using the proxy right now. Check step 2." }
-      : { tone: "wait", text: "Waiting for steps 1 and 2. This updates by itself." };
+    if (home === "checking") return { tone: "wait", text: "Checking that your phone reaches the PC over your home Wi-Fi…" };
+    if (home === "no") {
+      return { tone: "bad", text: "Not ready: your phone can’t reach the PC over Wi-Fi. Join your home Wi-Fi. Don’t turn the proxy on yet, it would cut off your internet." };
+    }
+    return { tone: "good", text: "Your phone reaches the PC over home Wi-Fi. You can do steps 1 and 2 now." };
   }
   if (!proxy.certificateTrusted) {
     return proxy.certificateRejected
@@ -57,32 +62,49 @@ export function describeProgress(phase: CapturePhase, proxy: ProxyStatus, viaPro
 
 export interface PhonePageOptions {
   port: number;
-  /** What to type into the phone's proxy setting. */
-  proxy: { host: string; port: number };
+  /** This computer's address on the home network right now, if it is connected. */
+  homeAddress: () => string | undefined;
+  proxyPort: number;
+  /** Whether a client may use the page. */
+  allowClient: (address: string) => boolean;
   profile: () => Promise<Buffer>;
   state: () => { phase: CapturePhase; proxy: ProxyStatus };
   /** Called whenever the page checks its progress. */
-  onPoll?: (viaProxy: boolean) => void;
+  onPoll?: (viaProxy: boolean, home: HomeCheck) => void;
+  onOpen?: () => void;
+  onProfile?: () => void;
 }
 
 export async function startPhonePage(options: PhonePageOptions): Promise<Server> {
   const server = createServer((req, res) => {
+    if (!options.allowClient(req.socket.remoteAddress ?? "")) return void req.socket.destroy();
     const send = (status: number, type: string, body: string | Buffer, headers: Record<string, string> = {}) => {
       res.writeHead(status, { "Content-Type": type, "Cache-Control": "no-store", ...headers });
       res.end(body);
     };
-    const path = (req.url ?? "/").split("?")[0];
-    if (path === "/") return send(200, "text/html; charset=utf-8", pageHtml(options.proxy));
+    const url = new URL(req.url ?? "/", "http://page");
+    const path = url.pathname;
+    if (path === "/") {
+      options.onOpen?.();
+      return send(200, "text/html; charset=utf-8", pageHtml(options.homeAddress(), options.proxyPort, options.port));
+    }
+    // The page loads this from the home address to test that path. It says nothing about the capture.
+    if (path === "/reach") return send(204, "text/plain", "", { "Access-Control-Allow-Origin": "*" });
     if (path === "/status") {
       const viaProxy = req.headers[VIA_HEADER] !== undefined;
-      options.onPoll?.(viaProxy);
+      const asked = url.searchParams.get("home");
+      const home: HomeCheck = asked === "yes" || asked === "no" ? asked : "checking";
+      options.onPoll?.(viaProxy, home);
       const { phase, proxy } = options.state();
       const probe = phase.kind === "waiting" && viaProxy && !proxy.certificateTrusted;
-      return send(200, "application/json", JSON.stringify({ ...describeProgress(phase, proxy, viaProxy), probe }));
+      return send(200, "application/json", JSON.stringify({ ...describeProgress(phase, proxy, viaProxy, home), probe }));
     }
     if (path === "/bevel.mobileconfig") {
       options.profile().then(
-        (profile) => send(200, "application/x-apple-aspen-config", profile),
+        (profile) => {
+          options.onProfile?.();
+          send(200, "application/x-apple-aspen-config", profile);
+        },
         () => send(503, "text/plain", "The certificate isn't ready. Reload in a moment."),
       );
       return;
@@ -93,12 +115,12 @@ export async function startPhonePage(options: PhonePageOptions): Promise<Server>
     server.once("error", (error: NodeJS.ErrnoException) => reject(new Error(error.code === "EADDRINUSE"
       ? "The phone page's port is in use. Choose another with --page-port."
       : "Could not start the phone page.")));
-    server.listen(options.port, "127.0.0.1", resolve);
+    server.listen(options.port, "0.0.0.0", resolve); // allowClient decides who gets an answer
   });
   return server;
 }
 
-function pageHtml(proxy: { host: string; port: number }): string {
+function pageHtml(homeAddress: string | undefined, proxyPort: number, pagePort: number): string {
   const value = (label: string, text: string) =>
     `<p class="value">${label} <input readonly value="${text}" aria-label="${label}"><button type="button">Copy</button></p>`;
   return `<!doctype html>
@@ -123,6 +145,7 @@ li{margin:.35rem 0}
 <h1>Connect Bevel</h1>
 <div id="progress" role="status">Starting…</div>
 <h2>1. Install the certificate</h2>
+<p>Already did this? Skip to step 2. The box says if it’s missing.</p>
 <ul>
 <li><a class="button" href="/bevel.mobileconfig">Download certificate</a><br>Tap <b>Allow</b>.</li>
 <li>Open <b>Settings</b>, tap <b>Profile Downloaded</b> near the top, then <b>Install</b>.</li>
@@ -130,12 +153,12 @@ li{margin:.35rem 0}
 </ul>
 <h2>2. Turn the proxy on</h2>
 <ul>
-<li>Stay on Wi-Fi with Tailscale on.</li>
+<li>Only when the box above is green.</li>
 <li>In <b>Settings › Wi-Fi</b>, tap the <b>ⓘ</b> beside your network.</li>
 <li>Tap <b>Configure Proxy › Manual</b>, enter these, leave Authentication off, then tap <b>Save</b>.</li>
 </ul>
-${value("Server", proxy.host)}
-${value("Port", String(proxy.port))}
+${value("Server", homeAddress ?? "PC is not on Wi-Fi")}
+${value("Port", String(proxyPort))}
 <p>Come back here. The box at the top says if it worked.</p>
 <h2>3. Open Bevel</h2>
 <ul><li>Swipe Bevel closed, open it again and pull down to refresh. Then come back here.</li></ul>
@@ -152,16 +175,26 @@ document.querySelectorAll(".value").forEach((row) => {
     button.textContent = document.execCommand("copy") ? "Copied" : "Hold to copy";
   };
 });
-let done = false;
+let done = false, home = "checking";
+const homePage = ${JSON.stringify(homeAddress ? `http://${homeAddress}:${pagePort}` : "")};
+async function checkHome() {
+  try {
+    if (!homePage) throw 0;
+    await fetch(homePage + "/reach", { cache: "no-store", signal: AbortSignal.timeout(4000) });
+    home = "yes";
+  } catch { home = "no"; }
+  setTimeout(checkHome, 4000);
+}
+checkHome();
 async function poll() {
   try {
-    const status = await (await fetch("/status", { cache: "no-store" })).json();
+    const status = await (await fetch("/status?home=" + home, { cache: "no-store" })).json();
     box.textContent = status.text; box.className = status.tone;
     done = status.text.startsWith("All done");
     // Answered by the capture proxy itself; it only shows whether this phone trusts the certificate.
     if (status.probe) fetch("https://api.supersethealth.com/?bevel-mcp-check=1", { mode: "no-cors", cache: "no-store" }).catch(() => {});
   } catch {
-    if (!done) { box.textContent = "Can’t reach your PC. Check that Tailscale is on. If the proxy is on, turn it off and check its values."; box.className = "bad"; }
+    if (!done) { box.textContent = "Can’t reach your PC. If the proxy is on, turn it off (step 4). Then check your Wi-Fi."; box.className = "bad"; }
   }
   setTimeout(poll, 3000);
 }

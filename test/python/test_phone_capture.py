@@ -37,9 +37,19 @@ def connect(host, port):
 
 
 with taddons.context(addon) as tctx:
-    tctx.configure(addon, bevel_status_out=out, bevel_page_public_port=8791, bevel_page_port=18791)
+    tctx.configure(addon, bevel_status_out=out, bevel_page_public_port=8791, bevel_page_port=18791, bevel_client_network="192.168.1.0/24")
 
-    addon.client_connected(None)
+    def client(address):
+        return SimpleNamespace(id=address, peername=(address, 5000), error=None)
+
+    for outside in ("192.168.2.7", "100.64.0.9", "8.8.8.8", "172.17.0.2"):
+        stranger = client(outside)
+        addon.client_connected(stranger)
+        assert stranger.error, f"{outside} is not on the home network"
+        addon.client_disconnected(stranger)
+    phone = client("192.168.1.50")
+    addon.client_connected(phone)
+    assert phone.error is None
     assert status()["openConnections"] == 1 and not status()["proxyUsed"]
 
     addon.tls_failed_client(SimpleNamespace(conn=SimpleNamespace(sni="example.com")))
@@ -62,11 +72,12 @@ with taddons.context(addon) as tctx:
     assert status()["proxyUsed"]
 
     assert connect("pc.example", 8791).address == ("127.0.0.1", 18791), "the page is served from this computer"
+    assert connect("192.168.1.23", 18791).address == ("127.0.0.1", 18791)
     for private in ("127.0.0.1", "localhost", "192.168.1.1", "10.0.0.1", "100.64.0.1", "169.254.169.254", "::1"):
         assert connect(private, 22).error, f"{private} must not be relayed"
     assert connect("93.184.215.14", 443).error is None
 
-    addon.client_disconnected(None)
+    addon.client_disconnected(phone)
     assert status()["openConnections"] == 0
 
 assert stat.S_IMODE(os.stat(out).st_mode) == 0o600, "owner-only file"

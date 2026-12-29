@@ -3,7 +3,7 @@
 ## Unreleased (fork)
 
 - Token capture without a Mac: `bevel-mcp token capture --phone` and `npm run token:phone` guide the
-  iPhone with a web page that checks each step, over Tailscale. Works on Linux and in WSL.
+  iPhone with a web page that checks each step, on the home network. Works on Linux and in WSL.
 - The capture certificate for `--phone` is deleted once a token is saved.
 - Outside macOS, the server reads `~/.config/bevel-mcp/token` by default.
 - `BEVEL_ALLOWED_WRITES` and `serve --allow-writes` switch write tools on one by one.

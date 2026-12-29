@@ -1,12 +1,15 @@
 import assert from "node:assert/strict";
 import { execFile } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from "node:fs";
+import { once } from "node:events";
+import { createServer as createHttpServer } from "node:http";
 import { createServer, type AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { runCli, type CliIo } from "../src/cli/index.js";
-import { NO_PROXY_STATUS, describeProgress, type CapturePhase } from "../src/cli/phonePage.js";
+import { homeNetworkList } from "../src/cli/phoneCapture.js";
+import { NO_PROXY_STATUS, describeProgress, type CapturePhase, type HomeCheck } from "../src/cli/phonePage.js";
 import type { FetchLike } from "../src/http/client.js";
 import { fakeFetch, json, makeJwt } from "./helpers.js";
 
@@ -18,11 +21,13 @@ after(() => rmSync(work, { recursive: true, force: true }));
 
 describe("phone page progress", () => {
   const waiting: CapturePhase = { kind: "waiting" };
-  const say = (phase: CapturePhase, proxy: Partial<typeof NO_PROXY_STATUS>, via: boolean) =>
-    describeProgress(phase, { ...NO_PROXY_STATUS, ...proxy }, via).text;
+  const say = (phase: CapturePhase, proxy: Partial<typeof NO_PROXY_STATUS>, via: boolean, home?: HomeCheck) =>
+    describeProgress(phase, { ...NO_PROXY_STATUS, ...proxy }, via, home).text;
 
   it("names the step that needs attention", () => {
-    assert.match(say(waiting, {}, false), /Waiting for steps 1 and 2/);
+    assert.match(say(waiting, {}, false, "checking"), /Checking that your phone reaches/);
+    assert.match(say(waiting, {}, false, "no"), /Don’t turn the proxy on yet/);
+    assert.match(say(waiting, {}, false, "yes"), /do steps 1 and 2 now/);
     assert.match(say(waiting, { proxyUsed: true, certificateRejected: true }, true), /certificate isn’t trusted/);
     assert.match(say(waiting, { certificateRejected: true, certificateTrusted: true }, true), /Now open Bevel/);
     assert.match(say(waiting, { certificateTrusted: true, bevelRequests: 2 }, true), /isn’t signed in/);
@@ -33,6 +38,17 @@ describe("phone page progress", () => {
     assert.match(say({ kind: "saved" }, {}, true), /turn the proxy off/);
     assert.match(say({ kind: "saved" }, {}, false), /remove the certificate/);
     assert.match(say({ kind: "failed", reason: "Nope." }, {}, true), /Nope\. Turn the proxy off/);
+  });
+});
+
+describe("home network", () => {
+  it("accepts one private network and nothing wider or public", () => {
+    const home = homeNetworkList("192.168.1.0/24");
+    assert.equal(home.check("192.168.1.77"), true);
+    assert.equal(home.check("192.168.2.77"), false);
+    for (const bad of ["0.0.0.0/0", "8.8.8.0/24", "100.64.0.0/10", "10.0.0.0/8", "192.168.1.0", "home"]) {
+      assert.throws(() => homeNetworkList(bad), /private home network/, bad);
+    }
   });
 });
 
@@ -72,10 +88,10 @@ describe("phone capture with real mitmproxy", { skip: mitmdump ? false : "mitmdu
     const lines: string[] = [];
     const io: CliIo = {
       out: (line) => lines.push(line), err: (line) => lines.push(line),
-      captureConfigDir: configDir, settleMs: 300, fetch, signal,
+      lan: () => ["100.64.0.5", "192.168.1.23"], captureConfigDir: configDir, settleMs: 300, fetch, signal,
     };
     process.env.BEVEL_MITMDUMP = mitmdump;
-    const finished = runCli(["token", "capture", "--phone", "--phone-proxy", "proxy.example:8790", "--phone-page-port", "8791",
+    const finished = runCli(["token", "capture", "--phone", "--phone-network", "192.168.1.0/24", "--phone-page-port", "8791",
       "--port", String(port), "--page-port", String(pagePort), "--timeout", "30", "--file", tokenFile], io);
     const direct = `http://127.0.0.1:${pagePort}`;
     const proxy = ["-x", `http://127.0.0.1:${port}`];
@@ -83,8 +99,8 @@ describe("phone capture with real mitmproxy", { skip: mitmdump ? false : "mitmdu
       const { code, out } = await curl(...via, via.length ? "http://pc.example:8791/status" : `${direct}/status`);
       return code === 0 ? JSON.parse(out) as { text: string; tone: string; probe: boolean } : undefined;
     };
-    await until("the certificate", async () => (await curl("-f", `${direct}/bevel.mobileconfig`)).code === 0 || undefined);
-    return { configDir, tokenFile, lines, finished, direct, proxy, status, ca: join(configDir, "mitmproxy-ca-cert.pem") };
+    await until("the proxy", async () => lines.some((line) => line.includes("are ready")) || undefined);
+    return { port, pagePort, configDir, tokenFile, lines, finished, direct, proxy, status, ca: join(configDir, "mitmproxy-ca-cert.pem") };
   }
 
   const CHECK = "https://api.supersethealth.com/?bevel-mcp-check=1";
@@ -95,10 +111,12 @@ describe("phone capture with real mitmproxy", { skip: mitmdump ? false : "mitmdu
     const run = await startCapture("good", bevel.fetch);
 
     const page = await curl(`${run.direct}/`);
-    assert.match(page.out, /value="proxy\.example"/);
-    assert.match(page.out, /value="8790"/);
+    assert.match(page.out, /value="192\.168\.1\.23"/);
+    assert.ok(page.out.includes(`value="${run.port}"`));
+    assert.ok(page.out.includes(`"http://192.168.1.23:${run.pagePort}"`), "the page tests the home address itself");
+    assert.equal((await curl("-w", "%{http_code}", `${run.direct}/reach`)).out, "204");
     assert.match((await curl("-D", "-", `${run.direct}/bevel.mobileconfig`)).out, /application\/x-apple-aspen-config[\s\S]*com\.apple\.security\.root/);
-    assert.match((await run.status())!.text, /Waiting for steps 1 and 2/);
+    assert.match((await run.status())!.text, /Checking that your phone/);
 
     // The proxy is set, but the certificate isn't trusted.
     const before = await run.status(...run.proxy);
@@ -109,7 +127,10 @@ describe("phone capture with real mitmproxy", { skip: mitmdump ? false : "mitmdu
     // Trusted: the check is answered locally. Loopback services stay out of reach.
     assert.equal((await curl(...run.proxy, "--cacert", run.ca, "-w", "%{http_code}", CHECK)).out, "204");
     await until("the go-ahead", async () => /open Bevel/.test((await run.status(...run.proxy))!.text) || undefined);
-    const relayed = await curl(...run.proxy, "-w", "%{http_code}", "-o", "/dev/null", `${run.direct}/`);
+    const other = createHttpServer((_req, res) => res.end("private")).listen(0, "127.0.0.1");
+    await once(other, "listening");
+    const relayed = await curl(...run.proxy, "-w", "%{http_code}", "-o", "/dev/null", `http://127.0.0.1:${(other.address() as AddressInfo).port}/`);
+    other.close();
     assert.equal(relayed.out, "502", "the proxy does not relay to this computer's own services");
 
     // The app's request, carrying an invented token.

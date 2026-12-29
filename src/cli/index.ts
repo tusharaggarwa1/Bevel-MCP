@@ -4,7 +4,7 @@
  *   bevel-mcp setup [--client code|desktop|grok|other|prompt] [--writes | --read-only]
  *   bevel-mcp doctor [--client code|desktop]
  *   bevel-mcp token capture [--port 8080] [--timeout 300] [--file PATH]
- *   bevel-mcp token capture --phone --phone-proxy HOST:PORT [--port 8080] [--page-port 8081]
+ *   bevel-mcp token capture --phone --phone-network 192.168.1.0/24 [--port 8080] [--page-port 8081]
  *   bevel-mcp token set [--file PATH]      token from the clipboard (or piped stdin)
  *   bevel-mcp status [--check]
  *
@@ -92,8 +92,8 @@ const OPTIONS: Array<[string, string]> = [
   ["--port N", "Capture proxy port (default 8080)"],
   ["--timeout S", "Seconds to wait for Bevel (default 300, or 86400 with --phone)"],
   ["--phone", "Capture: guide the iPhone with a web page (any OS, see docs/GUIDE.md)"],
-  ["--phone-proxy H:P", "Capture --phone: address and port the iPhone uses for the proxy"],
-  ["--phone-page-port N", "Capture --phone: port the iPhone uses for the page"],
+  ["--phone-network N", "Capture --phone: your home network, such as 192.168.1.0/24"],
+  ["--phone-page-port N", "Capture --phone: page port when reached over Tailscale"],
   ["--page-port N", "Capture --phone: local port of the page (default 8081)"],
   ["--file PATH", "Use this token file instead of the default store"],
   ["--timezone TZ", "Serve: time zone for dates (default: this computer's)"],
@@ -351,8 +351,8 @@ function portOption(value: unknown, name: string, fallback: number): number {
 
 /** `token capture --phone`: nobody is at this computer, so a web page guides the phone. */
 async function tokenCapturePhone(io: CliIo, values: Record<string, unknown>): Promise<void> {
-  const target = /^([\w.-]+):(\d+)$/.exec(String(values["phone-proxy"] ?? ""));
-  if (!target) throw new Error("--phone needs --phone-proxy HOST:PORT, the proxy address the iPhone can reach.");
+  const homeNetwork = values["phone-network"];
+  if (typeof homeNetwork !== "string") throw new Error("--phone needs --phone-network, your home network, such as 192.168.1.0/24.");
   const pagePort = portOption(values["page-port"], "--page-port", 8081);
   const timeoutS = Number(values.timeout ?? 86_400);
   if (!Number.isFinite(timeoutS) || timeoutS <= 0 || timeoutS * 1000 > 2_147_483_647) {
@@ -370,12 +370,13 @@ async function tokenCapturePhone(io: CliIo, values: Record<string, unknown>): Pr
     configDir: io.captureConfigDir ?? PHONE_CONFIG_DIR,
     port: portOption(values.port, "--port", 8080),
     pagePort,
-    phoneProxy: { host: target[1]!, port: portOption(target[2], "--phone-proxy", 0) },
+    homeNetwork,
     phonePagePort: portOption(values["phone-page-port"], "--phone-page-port", pagePort),
     timeoutMs: timeoutS * 1000,
     settleMs: io.settleMs,
     signal: io.signal,
     log: io.out,
+    addresses: io.lan,
     accept: (captured) => acceptCaptured(io, config, store, captured, { force: values.force === true, report: io.out, indent: "" }),
   });
 }
@@ -486,7 +487,7 @@ export async function runCli(argv: string[], io: CliIo): Promise<number> {
         file: { type: "string" },
         port: { type: "string" },
         phone: { type: "boolean" },
-        "phone-proxy": { type: "string" },
+        "phone-network": { type: "string" },
         "phone-page-port": { type: "string" },
         "page-port": { type: "string" },
         timeout: { type: "string" },

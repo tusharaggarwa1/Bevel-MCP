@@ -1,8 +1,8 @@
 """
 Second mitmproxy addon for `bevel-mcp token capture --phone`, loaded after token_capture.py.
 
-The phone reaches this proxy over a private network, so nobody is at the computer to see what went
-wrong. This addon records which setup steps have worked in the file given by `--set bevel_status_out`:
+The phone reaches this proxy over the home network, and nobody may be at the computer to see what went
+wrong. Only clients in `--set bevel_client_network` (and this computer) are accepted. This addon records which setup steps have worked in the file given by `--set bevel_status_out`:
 connection counts and yes/no facts only, never hosts, headers, bodies or tokens.
 
 It also answers the phone page's certificate check itself (nothing is sent to Bevel), routes the
@@ -32,6 +32,7 @@ def is_public(address: str) -> bool:
 
 class PhoneCapture:
     def __init__(self) -> None:
+        self.accepted: set[str] = set()
         self.status = {
             "openConnections": 0,
             "proxyUsed": False,
@@ -43,6 +44,7 @@ class PhoneCapture:
 
     def load(self, loader) -> None:
         loader.add_option("bevel_status_out", str, "", "File to write setup progress to")
+        loader.add_option("bevel_client_network", str, "", "Only accept clients in this network, such as 192.168.1.0/24")
         loader.add_option("bevel_page_public_port", int, 0, "Port the phone uses for the setup page")
         loader.add_option("bevel_page_port", int, 0, "Loopback port the setup page listens on")
 
@@ -59,12 +61,20 @@ class PhoneCapture:
         os.replace(tmp, out)
 
     def is_page(self, port: int) -> bool:
-        return port != 0 and port == ctx.options.bevel_page_public_port
+        return port != 0 and port in (ctx.options.bevel_page_public_port, ctx.options.bevel_page_port)
 
     def client_connected(self, client) -> None:
+        address = ipaddress.ip_address(client.peername[0].split("%")[0])
+        if not address.is_loopback and address not in ipaddress.ip_network(ctx.options.bevel_client_network):
+            client.error = "Not on the home network."  # mitmproxy closes the connection
+            return
+        self.accepted.add(client.id)
         self.update(openConnections=self.status["openConnections"] + 1)
 
     def client_disconnected(self, client) -> None:
+        if client.id not in self.accepted:
+            return
+        self.accepted.remove(client.id)
         self.update(openConnections=self.status["openConnections"] - 1)
 
     def http_connect(self, flow: http.HTTPFlow) -> None:
