@@ -102,7 +102,8 @@ const SetGroupSchema = z
     customExerciseId: z.string().optional(),
     weightUnit: z.string(),
     isRestTimersEnabled: z.boolean(),
-    routineNotes: z.array(z.unknown()),
+    routineNotes: z.array(z.unknown()).default([]),
+    routineNotesV2: z.array(z.unknown()).optional(),
     sets: z.array(SetSchema),
     superset: z.object({ id: z.string(), style: z.string() }).loose().optional(),
   })
@@ -116,11 +117,17 @@ export const PulledRoutineSchema = z
     createdAt: TimestampMs,
     updatedAt: TimestampMs,
     isDeleted: z.boolean(),
-    notes: z.array(z.unknown()),
+    notes: z.array(z.unknown()).default([]),
+    notesV2: z.array(z.unknown()).optional(),
     setGroups: z.array(SetGroupSchema),
   })
   .loose();
 export type PulledRoutine = z.infer<typeof PulledRoutineSchema>;
+
+/** Newer app versions store notes as notesV2/routineNotesV2 (seen live 2026-12-30). Their push has not been captured. */
+export function usesNotesV2(routine: PulledRoutine): boolean {
+  return routine.notesV2 !== undefined || routine.setGroups.some((g) => g.routineNotesV2 !== undefined);
+}
 
 export const PulledCustomExerciseSchema = z
   .object({

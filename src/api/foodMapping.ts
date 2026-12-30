@@ -20,8 +20,8 @@ export type Nutrient = z.infer<typeof NutrientSchema>;
 const SearchPortionSchema = z
   .object({
     fdbServingId: z.string().nullish(),
-    unitString: z.string(),
-    count: z.number(),
+    unitString: z.string().nullish(),
+    count: z.number().nullish(),
     portionDisplayName: z.string(),
     standardUnit: z.string().nullish(),
     standardUnitAmount: z.number().nullish(),
@@ -93,8 +93,8 @@ export const ServerRelativePortionSchema = z
     servingId: z.string(),
     portion: z
       .object({
-        unitString: z.string(),
-        count: z.number(),
+        unitString: z.string().nullish(),
+        count: z.number().nullish(),
         portionDisplayName: z.string(),
         standardUnitName: z.string().nullish(),
         standardUnit: z.string().nullish(),
@@ -106,11 +106,18 @@ export const ServerRelativePortionSchema = z
   })
   .loose();
 
+/** Some foods (seen live) have portions without a unit or count. They can be read; how the app sends them is unknown. */
+function portionUnit(portion: { unitString?: string | null | undefined; count?: number | null | undefined }) {
+  if (portion.unitString == null || portion.count == null) {
+    throw new Error("This food has a serving without a unit, which this client cannot send to Bevel yet.");
+  }
+  return { unitString: portion.unitString, count: portion.count };
+}
+
 /** Server relative portion → the app's push form (nulls dropped, as in the captured push). */
 export function toRelativePortion(server: z.infer<typeof ServerRelativePortionSchema>): RelativePortion {
   const portion: Record<string, unknown> = {
-    unitString: server.portion.unitString,
-    count: server.portion.count,
+    ...portionUnit(server.portion),
     portionDisplayName: server.portion.portionDisplayName,
   };
   for (const key of ["standardUnitName", "standardUnitAmount", "universalUnit", "standardWeight"] as const) {
@@ -157,8 +164,7 @@ export interface FoodLog {
 
 function toPortionDefinition(portion: SearchServing["portion"]): PortionDefinition {
   const out: PortionDefinition = {
-    unitString: portion.unitString,
-    count: portion.count,
+    ...portionUnit(portion),
     portionDisplayName: portion.portionDisplayName,
   };
   if (portion.standardUnit != null) out.standardUnitName = portion.standardUnit;

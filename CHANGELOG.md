@@ -10,6 +10,10 @@
 - `bevel_get_journal` accepts `from`, `to` and `maxEntries`, so full history can be listed.
 - Stopping a capture with SIGTERM also deletes its private temp folder.
 - `scripts/call-tool.mjs` calls one tool from a script.
+- Routines in Bevel's newer stored format (`notesV2`) can be read again. Saving or deleting routines is
+  refused for them, because how the app sends that format has not been captured.
+- Food logs with a serving that has no unit can be read. Editing them is refused.
+- `bevel_get_workout_history` names the routine a workout was started from.
 - Updated `cross-spawn` and `hono` past their security advisories.
 
 ## 1.0.0 (2026-11-10)

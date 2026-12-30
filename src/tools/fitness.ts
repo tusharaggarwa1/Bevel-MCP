@@ -15,6 +15,7 @@ import {
   buildRoutine,
   buildRoutineDelete,
   fromWeightLbs,
+  usesNotesV2,
   type CustomExercise,
   type PulledCustomExercise,
   type PulledRoutine,
@@ -61,6 +62,15 @@ function unsafe(workouts: Workouts): CallToolResult | undefined {
     "Pulled workout data has a shape this client does not recognise, so it cannot write safely. Nothing was written. " +
       "Please share this (token-free) sample so the parser can be updated.",
     { sample: unparsed.slice(0, 1), unparsedCount: unparsed.length },
+  );
+}
+
+/** Refuses routine writes when the account's routines use a stored format whose push form is unknown. */
+function unsafeForRoutines(workouts: Workouts): CallToolResult | undefined {
+  if (!workouts.routines.some(usesNotesV2)) return undefined;
+  return errorResult(
+    "Bevel now stores routine notes in a newer format, and how the app sends it has not been captured, so routines can't be " +
+      "saved or deleted safely. Nothing was written.",
   );
 }
 
@@ -164,7 +174,21 @@ async function push(
   }
 }
 
-function summarizeSession(session: PulledSession, customs: Map<string, string>, timeZone: string, exerciseFilter?: string) {
+/** A workout started from a routine keeps the routine's set-group ids. */
+function routineNameOf(session: PulledSession, routines: PulledRoutine[]): string | undefined {
+  const groups = new Set(session.sets.map((s) => s.setGroupId));
+  const matches = routines.filter((r) => r.setGroups.some((g) => groups.has(g.id)));
+  return (matches.find((r) => !r.isDeleted) ?? matches[0])?.name;
+}
+
+function summarizeSession(
+  session: PulledSession,
+  routines: PulledRoutine[],
+  customs: Map<string, string>,
+  timeZone: string,
+  exerciseFilter?: string,
+) {
+  const routine = routineNameOf(session, routines);
   const groups = new Map<string, { exercise: string; sets: Record<string, unknown>[]; volumeLbs: number }>();
   let reps = 0;
   let volumeLbs = 0;
@@ -190,6 +214,7 @@ function summarizeSession(session: PulledSession, customs: Map<string, string>, 
   }
   return {
     id: session.id,
+    ...(routine !== undefined ? { routine } : {}),
     date: localDayOf(session.startDate, timeZone),
     start: localTimeOf(session.startDate, timeZone),
     durationMin: Math.round((session.endDate - session.startDate) / 60000),
@@ -275,7 +300,9 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
       title: "Get Bevel completed workouts",
       description:
         "Lists completed strength workouts (most recent first): date, start time, duration, effort, and each exercise's sets " +
-        "with reps and weight in the unit you use, plus volume (reps × lb). Filter by date range or exercise name. Read-only.",
+        "with reps and weight in the unit you use, plus volume (reps × the stored weight; the app's own total can be higher " +
+        "because it seems to count both sides of dumbbell and one-side-at-a-time exercises). `routine` is the name of the " +
+        "routine it was started from. Dates are in timeZone. Filter by date range or exercise name. Read-only.",
       inputSchema: {
         from: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("First day (YYYY-MM-DD), inclusive."),
         to: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().describe("Last day (YYYY-MM-DD), inclusive."),
@@ -298,7 +325,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
           return (!args.from || day >= args.from) && (!args.to || day <= args.to);
         })
         .sort((a, b) => b.startDate - a.startDate)
-        .map((s) => summarizeSession(s, customs, timeZone, args.exercise))
+        .map((s) => summarizeSession(s, workouts.routines, customs, timeZone, args.exercise))
         .filter((s) => !args.exercise || s.totals.sets > 0);
       const limit = args.limit ?? 10;
       return jsonResult({
@@ -382,7 +409,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
     safeHandler("bevel_save_routine", logger, async (args) => {
       requireWrites(deps.config, "bevel_save_routine", args.dryRun);
       const workouts = await loadWorkouts(deps, true);
-      const blocked = unsafe(workouts);
+      const blocked = unsafe(workouts) ?? unsafeForRoutines(workouts);
       if (blocked) return blocked;
       const known = knownValues(workouts);
 
@@ -439,7 +466,7 @@ export function registerFitnessTools(server: McpServer, deps: ToolDeps): void {
     safeHandler("bevel_delete_routine", logger, async (args) => {
       requireWrites(deps.config, "bevel_delete_routine", args.dryRun);
       const workouts = await loadWorkouts(deps, true);
-      const blocked = unsafe(workouts);
+      const blocked = unsafe(workouts) ?? unsafeForRoutines(workouts);
       if (blocked) return blocked;
       const existing = workouts.routines.find((r) => r.id.toLowerCase() === args.id.toLowerCase());
       if (!existing) return errorResult(`No routine ${args.id}. See bevel_get_workout_data.`);

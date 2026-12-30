@@ -292,6 +292,21 @@ describe("nutrition tools", () => {
     await h.close();
   });
 
+  it("reads a log whose serving has no unit, but refuses to edit it", async () => {
+    const log = serverLog({ id: "A", servings: 2 });
+    const entry = log.compoundFood.foods[0]!;
+    entry.servingDefinition = { ...entry.servingDefinition, portion: { ...entry.servingDefinition.portion, unitString: null, count: null } };
+    const h = await harness({ env: writes, responder: fakeApi({ foodLogs: [log] }) });
+    const out = JSON.parse((await h.call("bevel_get_food_logs", { date: "2026-11-10" })).text);
+    assert.equal(out.unparsedFoodLogs, undefined);
+    assert.equal(out.totals.caffeine, 190);
+    const refused = await h.call("bevel_delete_food_log", { id: "A", date: "2026-11-10" });
+    assert.equal(refused.isError, true);
+    assert.match(refused.text, /without a unit/);
+    assert.equal(h.calls.filter((c) => c.method === "POST").length, 0);
+    await h.close();
+  });
+
   it("refuses to edit a log containing custom foods", async () => {
     const h = await harness({ env: writes, responder: fakeApi({ foodLogs: [serverLog({ id: "C", customFoods: [{ name: "x" }] })] }) });
     const result = await h.call("bevel_delete_food_log", { id: "C", date: "2026-11-10" });

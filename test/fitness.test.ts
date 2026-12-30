@@ -241,6 +241,38 @@ describe("fitness tools", () => {
   });
 });
 
+/** A routine as newer app versions store it: notesV2/routineNotesV2 instead of notes/routineNotes. */
+function routineV2(overrides: Record<string, unknown> = {}) {
+  const { notes: _notes, setGroups, ...rest } = routine();
+  return {
+    ...rest,
+    notesV2: [],
+    setGroups: setGroups.map(({ routineNotes: _routineNotes, ...group }) => ({ ...group, routineNotesV2: [] })),
+    ...overrides,
+  };
+}
+
+describe("routines in the newer notes format", () => {
+  it("are listed, but never saved over or deleted", async () => {
+    const h = await harness({ env: { BEVEL_ENABLE_WRITES: "true" }, responder: fakeApi({ fitnessData: { strengthWorkoutTemplates: [routineV2()] } }) });
+    const out = JSON.parse((await h.call("bevel_get_workout_data")).text);
+    assert.deepEqual(out.routines.map((r: any) => r.name), ["Test routine"]);
+    assert.equal(out.unparsedRoutines, undefined);
+    const exercises = [{ presetWorkoutId: "benchDip", sets: [{ reps: 1 }] }];
+    for (const [tool, args] of [
+      ["bevel_save_routine", { name: "New", exercises }],
+      ["bevel_save_routine", { id: "ROUTINE-1", name: "Changed", exercises }],
+      ["bevel_delete_routine", { id: "ROUTINE-1" }],
+    ] as const) {
+      const refused = await h.call(tool, args as Record<string, unknown>);
+      assert.equal(refused.isError, true);
+      assert.match(refused.text, /newer format/);
+    }
+    assert.equal(h.calls.filter((c) => c.method === "POST").length, 0);
+    await h.close();
+  });
+});
+
 describe("bevel_get_workout_history", () => {
   const sessions = [
     session(),
@@ -278,6 +310,20 @@ describe("bevel_get_workout_history", () => {
     assert.equal(byExercise.workouts.length, 1);
     assert.deepEqual(byExercise.workouts[0].exercises.map((e: any) => e.exercise), ["legPressMachine"]);
     assert.equal(byExercise.more, 1);
+    await h.close();
+  });
+
+  it("names the routine a workout was started from, also in the newer notes format", async () => {
+    const h = await harness({
+      responder: fakeApi({
+        fitnessData: {
+          strengthWorkoutTemplates: [routineV2({ setGroups: [{ ...routineV2().setGroups[0], id: "G1" }] })],
+          strengthWorkoutSessions: [session(), session({ id: "FREE", sets: [{ ...session().sets[0], setGroupId: "ELSEWHERE" }] })],
+        },
+      }),
+    });
+    const out = JSON.parse((await h.call("bevel_get_workout_history")).text);
+    assert.deepEqual(out.workouts.map((w: any) => [w.id, w.routine]), [["SESSION-1", "Test routine"], ["FREE", undefined]]);
     await h.close();
   });
 

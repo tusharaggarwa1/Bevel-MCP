@@ -292,6 +292,12 @@ in the account's own data.
 
 - Sets are a flat list in the order performed. `setGroupId` groups them by exercise, and a set uses
   `customExerciseId` instead of `presetWorkoutId` for a custom exercise.
+- A set's `setGroupId` is the id of the routine's set group when the workout was started from a routine,
+  which is how a workout can be matched to a routine's name.
+- `weightLbs` is the weight as entered. The app's own total appears to count dumbbell pairs and `isoLateral…`
+  machines twice; nothing in the stored record marks those exercises. (Inferred from one workout.)
+- Since late 2026 sessions carry `workoutNotesV2` and `exerciseWorkoutNotesV2`, and routines carry `notesV2`
+  and `routineNotesV2`, in place of the older note fields.
 - `analysis` is Apple Watch rep detection and isn't on every set. The last set has no `trailingRest*`
   fields.
 - Every session seen is linked to an **Apple Health workout** (`hkWorkoutId`). A client that can't
