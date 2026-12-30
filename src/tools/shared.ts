@@ -1,4 +1,5 @@
 import type { CallToolResult } from "@modelcontextprotocol/sdk/types.js";
+import type { AccountApi } from "../api/account.js";
 import type { FitnessApi } from "../api/fitness.js";
 import type { GoalsApi } from "../api/goals.js";
 import type { JournalApi } from "../api/journal.js";
@@ -23,6 +24,7 @@ export interface ToolDeps {
   goals: GoalsApi;
   nutrition: NutritionApi;
   fitness: FitnessApi;
+  account: AccountApi;
   logger: Logger;
   /** Unix ms with fractional precision. */
   now: () => number;

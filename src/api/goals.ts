@@ -23,7 +23,7 @@ export const GOALS_PATHS = {
 /** Page size the app uses for this pull. */
 export const GOALS_PULL_PAGE_SIZE = 100;
 
-const CalendarDateSchema = z.object({ year: z.number().int(), month: z.number().int(), day: z.number().int() });
+export const CalendarDateSchema = z.object({ year: z.number().int(), month: z.number().int(), day: z.number().int() });
 export type CalendarDate = z.infer<typeof CalendarDateSchema>;
 
 const QuantitySchema = z.object({ value: z.number(), unit: z.string() });

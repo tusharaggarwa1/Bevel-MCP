@@ -274,6 +274,30 @@ describe("nutrition tools", () => {
     await h.close();
   });
 
+  it("bevel_get_food_logs groups a range by local day, with inclusive ends", async () => {
+    const h = await harness({
+      responder: fakeApi({
+        foodLogs: [
+          serverLog({ id: "LATE", loggedAt: "2026-11-11T04:30:00.000Z" }), // 23:30 on Nov 10 in New York
+          serverLog({ id: "AFTER", loggedAt: "2026-11-11T05:30:00.000Z" }),
+          serverLog({ id: "FIRST", loggedAt: "2026-11-08T13:15:00.000Z", servings: 2 }),
+          serverLog({ id: "GONE", loggedAt: "2026-11-09T13:15:00.000Z", deletedAt: "2026-11-09T19:25:02.459Z" }),
+          serverLog({ id: "BEFORE", loggedAt: "2026-11-07T13:15:00.000Z" }),
+        ],
+      }),
+    });
+    const range = { from: "2026-11-08", to: "2026-11-10" };
+    const out = JSON.parse((await h.call("bevel_get_food_logs", range)).text);
+    assert.deepEqual(out.days.map((d: any) => [d.day, d.logs.map((l: any) => l.id)]), [["2026-11-08", ["FIRST"]], ["2026-11-10", ["LATE"]]]);
+    assert.equal(out.days[0].totals.caffeine, 190);
+    const totals = JSON.parse((await h.call("bevel_get_food_logs", { ...range, totalsOnly: true })).text);
+    assert.deepEqual(totals.days.map((d: any) => [d.foods, d.logs]), [[1, undefined], [1, undefined]]);
+    for (const bad of [{ ...range, date: "2026-11-08" }, { to: "2026-11-08" }, { from: "2026-11-10", to: "2026-11-08" }]) {
+      assert.equal((await h.call("bevel_get_food_logs", bad)).isError, true);
+    }
+    await h.close();
+  });
+
   it("bevel_update_food_log and bevel_delete_food_log re-push the same id", async () => {
     const h = await harness({ env: writes, responder: fakeApi({ foodLogs: [serverLog({ id: "A" })] }) });
     const updated = await h.call("bevel_update_food_log", { id: "A", date: "2026-11-10", servings: 3, time: "09:00" });

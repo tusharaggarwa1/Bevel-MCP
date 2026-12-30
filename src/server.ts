@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { AccountApi } from "./api/account.js";
 import { FitnessApi } from "./api/fitness.js";
 import { GoalsApi } from "./api/goals.js";
 import { JournalApi } from "./api/journal.js";
@@ -9,6 +10,7 @@ import type { BevelConfig } from "./config.js";
 import { BevelHttpClient, type FetchLike } from "./http/client.js";
 import { Logger } from "./log.js";
 import { nowMs } from "./time.js";
+import { registerAccountTools } from "./tools/account.js";
 import { registerAuthTools } from "./tools/auth.js";
 import { registerFitnessTools } from "./tools/fitness.js";
 import { registerGoalTools } from "./tools/goals.js";
@@ -23,7 +25,9 @@ const INSTRUCTIONS = `Personal client for Bevel Health's private, undocumented A
 - Journal: bevel_get_journal / bevel_set_journal_boolean / bevel_clear_journal_boolean work on one entry per factor per day.
 - Meals: bevel_search_food, then bevel_log_food with an fdbId; Bevel files foods into meals by time.
 - Goals: bevel_get_macro_goals / bevel_set_macro_goals. Workouts: bevel_get_workout_data, bevel_save_routine,
-  bevel_delete_routine, bevel_create_custom_exercise. Completed workouts cannot be logged yet.`;
+  bevel_delete_routine, bevel_create_custom_exercise. Completed workouts cannot be logged yet.
+- Food history: bevel_get_food_logs with from/to (totalsOnly for long ranges). Also bevel_get_profile,
+  bevel_get_activity_status and bevel_list_coach_chats.`;
 
 export function createServer(deps: ToolDeps): McpServer {
   const server = new McpServer({ name: SERVER_NAME, version: SERVER_VERSION }, { instructions: INSTRUCTIONS });
@@ -32,6 +36,7 @@ export function createServer(deps: ToolDeps): McpServer {
   registerGoalTools(server, deps);
   registerNutritionTools(server, deps);
   registerFitnessTools(server, deps);
+  registerAccountTools(server, deps);
   return server;
 }
 
@@ -58,6 +63,7 @@ export function buildDeps(
     goals: new GoalsApi(http),
     nutrition: new NutritionApi(http),
     fitness: new FitnessApi(http),
+    account: new AccountApi(http),
     logger,
     now: nowMs,
     // Bevel's iOS client is Swift, whose UUID().uuidString is uppercase.

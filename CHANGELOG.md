@@ -10,6 +10,9 @@
 - `bevel_get_journal` accepts `from`, `to` and `maxEntries`, so full history can be listed.
 - Stopping a capture with SIGTERM also deletes its private temp folder.
 - `scripts/call-tool.mjs` calls one tool from a script.
+- `bevel_get_food_logs` accepts `from`, `to` and `totalsOnly`, for food history over a range of days.
+- New read tools: `bevel_get_profile` (without name, email or ids), `bevel_get_activity_status` and
+  `bevel_list_coach_chats`.
 - Routines in Bevel's newer stored format (`notesV2`) can be read again. Saving or deleting routines is
   refused for them, because how the app sends that format has not been captured.
 - Food logs with a serving that has no unit can be read. Editing them is refused.

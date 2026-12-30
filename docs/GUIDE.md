@@ -22,8 +22,11 @@
 | Goals | `bevel_set_macro_goals` | New goals from today; ends the old goal like the app does | Live |
 | Meals | `bevel_search_food` | Bevel's food database, with per-serving nutrients | Live |
 | Meals | `bevel_log_food` | Logs a food at a time with N servings | Live |
-| Meals | `bevel_get_food_logs` | A day's foods with nutrients and totals | Live |
+| Meals | `bevel_get_food_logs` | Foods with nutrients and totals, for a day or a range (`from`, `to`, `totalsOnly`) | Live |
 | Meals | `bevel_update_food_log` / `bevel_delete_food_log` | Change servings or time, or delete a log | Request captured |
+| Profile | `bevel_get_profile` | Weight, height, birthdate, sex, training and sleep goals; no name, email or ids | Live |
+| Profile | `bevel_get_activity_status` | Activity statuses with start and end days | Live |
+| Coach | `bevel_list_coach_chats` | Coach chats with created and updated times, without messages | Live |
 | Workouts | `bevel_get_workout_data` | Routines (exercises, sets) and custom exercises | Live |
 | Workouts | `bevel_get_workout_history` | Completed workouts: date, duration, effort, sets × reps × weight, volume | Live, read-only |
 | Workouts | `bevel_save_routine` / `bevel_delete_routine` | Create, replace or delete a strength routine | Live |

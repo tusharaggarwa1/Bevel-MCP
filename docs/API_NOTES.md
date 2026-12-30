@@ -466,6 +466,13 @@ These **read** data that the server synced from Google Health, and all came back
 | `GET /api/coaching/v2/onboarding/list` | — |
 | `GET /api/blog/<id>/<id>` | Article content |
 
+### Shapes seen live (2026-12-30)
+
+- `activityStatuses[]`: `{id, status, startDate, endDate, updatedAt}`; dates are `{year, month, day}`, `updatedAt` is ISO.
+- `chatMetadata[]`: `{chatId, createdAt: <ms>, updatedAt: <ISO>}`.
+- `/api/users/user`: `{user: {weightLbs, heightInches, heightInchesDecimal, birthday, birthdate, biologicalSex,
+  trainingGoal, sleepGoalHours, …}}`, plus the name, email, ids and device tokens, which the client drops.
+
 ## Next captures needed
 
 Run `mitmweb -s capture/bevel_capture.py`, perform each action, and check the files in

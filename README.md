@@ -63,6 +63,8 @@ Writes are off by default. Turn them on with `npm run setup -- --writes` and off
 | Meals | `search_food`, `get_food_logs` | `log_food`, `update_food_log`†, `delete_food_log`† |
 | Macro goals | `get_macro_goals` | `set_macro_goals` |
 | Workouts | `get_workout_data`, `get_workout_history` | `save_routine`, `delete_routine`, `create_custom_exercise`† |
+| Profile | `get_profile`, `get_activity_status` | |
+| Coach | `list_coach_chats` (no messages) | |
 | Account | `auth_status` | |
 
 Every tool name starts with `bevel_`. † These requests come from the app's own traffic but haven't

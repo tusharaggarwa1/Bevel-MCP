@@ -75,14 +75,15 @@ function summarizeLog(log: PulledFoodLog, timeZone: string) {
   };
 }
 
-/** The pulled food logs whose loggedAt falls on `day`, or an error result if they can't be trusted. */
-async function logsForDay(
+/** The pulled food logs whose loggedAt falls on `from` to `to`, or an error result if they can't be trusted. */
+async function logsBetween(
   deps: ToolDeps,
-  day: string,
+  from: string,
+  to: string,
   options: { forWrite: boolean },
 ): Promise<{ logs: PulledFoodLog[]; unparsed: unknown[]; truncated: boolean } | { error: CallToolResult }> {
   const { timeZone } = deps.config;
-  const dayStart = zonedTimeToUtcMs(parseDay(day), 0, 0, timeZone);
+  const dayStart = zonedTimeToUtcMs(parseDay(from), 0, 0, timeZone);
   const pulled = await deps.nutrition.pullFoodLogs({
     fresh: options.forWrite,
     lastSyncDate: Math.max(0, dayStart - LOOKUP_WINDOW_MS),
@@ -101,7 +102,10 @@ async function logsForDay(
       ),
     };
   }
-  const logs = items.filter((log) => localDayOf(log.loggedAt, timeZone) === day);
+  const logs = items.filter((log) => {
+    const day = localDayOf(log.loggedAt, timeZone);
+    return day >= from && day <= to;
+  });
   return { logs, unparsed, truncated: pulled.truncated };
 }
 
@@ -253,43 +257,64 @@ export function registerNutritionTools(server: McpServer, deps: ToolDeps): void 
   server.registerTool(
     "bevel_get_food_logs",
     {
-      title: "Get Bevel food logs for a day",
+      title: "Get Bevel food logs",
       description:
-        "Lists the foods logged on a day with time, servings and calories/protein/carbs/fat/fiber/sugar/caffeine, plus day totals.",
+        "Lists the foods logged on a day with time, servings and calories/protein/carbs/fat/fiber/sugar/caffeine, plus day totals. " +
+        "With from (and optionally to), returns `days` instead: one entry per day that has food, oldest first. Days without food " +
+        "are left out. Use totalsOnly for long ranges.",
       inputSchema: {
         date: dayString.optional().describe("Day YYYY-MM-DD in the configured time zone. Defaults to today."),
+        from: dayString.optional().describe("First day of a range (YYYY-MM-DD), inclusive. Not with date."),
+        to: dayString.optional().describe("Last day of a range (YYYY-MM-DD), inclusive. Defaults to today. Needs from."),
+        totalsOnly: z.boolean().optional().describe("Leave out the individual foods; each day has totals and a count."),
         includeDeleted: z.boolean().optional().describe("Also list soft-deleted logs."),
       },
       annotations: { readOnlyHint: true, openWorldHint: true },
     },
     safeHandler("bevel_get_food_logs", logger, async (args) => {
       const { timeZone } = deps.config;
-      const day = args.date ?? todayInTimeZone(timeZone, Date.now());
-      const result = await logsForDay(deps, day, { forWrite: false });
+      const today = todayInTimeZone(timeZone, Date.now());
+      if (args.date && (args.from || args.to)) return errorResult("Give either date or from/to, not both.");
+      if (args.to && !args.from) return errorResult("to needs from.");
+      const from = args.from ?? args.date ?? today;
+      const to = args.from ? (args.to ?? today) : from;
+      parseDay(to);
+      if (from > to) return errorResult(`from (${from}) is after to (${to}).`);
+      const result = await logsBetween(deps, from, to, { forWrite: false });
       if ("error" in result) return result.error;
       const visible = result.logs
         .filter((log) => args.includeDeleted || !log.deletedAt)
         .sort((a, b) => a.loggedAt - b.loggedAt);
-      const totals: Record<string, number> = {};
-      for (const log of visible) {
-        if (log.deletedAt) continue;
-        for (const [key, value] of Object.entries(pulledLogNutrients(log))) totals[key] = (totals[key] ?? 0) + value;
-      }
-      return jsonResult({
-        day,
-        timeZone,
-        logs: visible.map((log) => summarizeLog(log, timeZone)),
-        totals: headline(totals),
-        ...(result.truncated ? { truncated: true } : {}),
+      const summarizeDay = (day: string, logs: PulledFoodLog[]) => {
+        const totals: Record<string, number> = {};
+        const counted = logs.filter((log) => !log.deletedAt);
+        for (const log of counted) {
+          for (const [key, value] of Object.entries(pulledLogNutrients(log))) totals[key] = (totals[key] ?? 0) + value;
+        }
+        return {
+          day,
+          ...(args.totalsOnly ? { foods: counted.length } : { logs: logs.map((log) => summarizeLog(log, timeZone)) }),
+          totals: headline(totals),
+        };
+      };
+      const problems = {
+        ...(result.truncated ? { truncated: true, note: "Not all food logs could be read. Ask for a later from." } : {}),
         ...(result.unparsed.length
           ? { unparsedFoodLogs: result.unparsed.slice(0, 1), unparsedCount: result.unparsed.length }
           : {}),
-      });
+      };
+      if (!args.from) return jsonResult({ timeZone, ...summarizeDay(from, visible), ...problems });
+      const byDay = new Map<string, PulledFoodLog[]>();
+      for (const log of visible) {
+        const day = localDayOf(log.loggedAt, timeZone);
+        byDay.set(day, [...(byDay.get(day) ?? []), log]);
+      }
+      return jsonResult({ from, to, timeZone, days: [...byDay].map(([day, logs]) => summarizeDay(day, logs)), ...problems });
     }),
   );
 
   const findLog = async (id: string, day: string): Promise<{ log: PulledFoodLog } | { error: CallToolResult }> => {
-    const result = await logsForDay(deps, day, { forWrite: true });
+    const result = await logsBetween(deps, day, day, { forWrite: true });
     if ("error" in result) return result;
     const log = result.logs.find((l) => l.id.toLowerCase() === id.toLowerCase());
     if (!log) return { error: errorResult(`No food log ${id} on ${day}. Use bevel_get_food_logs to find the id.`) };
