@@ -43,11 +43,11 @@ export function describeProgress(phase: CapturePhase, proxy: ProxyStatus, viaPro
         : { tone: "good", text: "All done and the proxy is off. Last thing: remove the certificate (step 5)." };
   }
   if (!viaProxy) {
-    if (home === "checking") return { tone: "wait", text: "Checking that your phone reaches the PC over your home Wi-Fi…" };
+    if (home === "checking") return { tone: "wait", text: "Checking that your phone reaches the computer over Wi-Fi…" };
     if (home === "no") {
-      return { tone: "bad", text: "Not ready: your phone can’t reach the PC over Wi-Fi. Join your home Wi-Fi. Don’t turn the proxy on yet, it would cut off your internet." };
+      return { tone: "bad", text: "Not ready: your phone can’t reach the computer over Wi-Fi. Join the same Wi-Fi as the computer. Don’t turn the proxy on yet, it would cut off your internet." };
     }
-    return { tone: "good", text: "Your phone reaches the PC over home Wi-Fi. You can do steps 1 and 2 now." };
+    return { tone: "good", text: "Your phone reaches the computer over Wi-Fi. You can do steps 1 and 2 now." };
   }
   if (!proxy.certificateTrusted) {
     return proxy.certificateRejected
@@ -157,7 +157,7 @@ li{margin:.35rem 0}
 <li>In <b>Settings › Wi-Fi</b>, tap the <b>ⓘ</b> beside your network.</li>
 <li>Tap <b>Configure Proxy › Manual</b>, enter these, leave Authentication off, then tap <b>Save</b>.</li>
 </ul>
-${value("Server", homeAddress ?? "PC is not on Wi-Fi")}
+${value("Server", homeAddress ?? "Computer is not on Wi-Fi")}
 ${value("Port", String(proxyPort))}
 <p>Come back here. The box at the top says if it worked.</p>
 <h2>3. Open Bevel</h2>
@@ -194,7 +194,7 @@ async function poll() {
     // Answered by the capture proxy itself; it only shows whether this phone trusts the certificate.
     if (status.probe) fetch("https://api.supersethealth.com/?bevel-mcp-check=1", { mode: "no-cors", cache: "no-store" }).catch(() => {});
   } catch {
-    if (!done) { box.textContent = "Can’t reach your PC. If the proxy is on, turn it off (step 4). Then check your Wi-Fi."; box.className = "bad"; }
+    if (!done) { box.textContent = "Can’t reach the computer. If the proxy is on, turn it off (step 4). Then check your Wi-Fi."; box.className = "bad"; }
   }
   setTimeout(poll, 3000);
 }
